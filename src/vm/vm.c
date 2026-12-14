@@ -274,8 +274,10 @@ static void define_method(VM *vm, ObjStruct *structure, ObjString *name, Value m
         structure->str_method = method;
     else if(name == vm->name_cast)
         structure->cast_method = method;
-    else
+    else{
         table_set(&structure->methods,name,method);
+        vm->method_epoch += 1;
+    }
 }
 
 static ObjEnumValue *enum_find(ObjEnum *enumeration, ObjString *name){
@@ -355,19 +357,24 @@ static void check_field(VM *vm, ObjModule *module, ObjInstance *instance, int in
     dans un map, un attribut, une méthode de la structure, puis les méthodes
     de list, map, str et enum.
 */
-static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node){
+// `cache` retient ce qui a été trouvé, pour le prochain passage du même OP_INVOKE.
+static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node, InvokeCache *cache){
     Value receiver = vm->stack_top[-argc - 1];
 
     if(IS_INSTANCE(receiver)){
         ObjInstance *instance = AS_INSTANCE(receiver);
         int index = struct_field_index(instance->structure,name);
         if(index >= 0){
+            *cache = (InvokeCache){.type = OBJ_INSTANCE, .structure = instance->structure,
+                                   .epoch = vm->method_epoch, .field = index, .method = NONE_VAL};
             vm->stack_top[-argc - 1] = instance->fields[index];
             return call_value(vm,instance->fields[index],argc);
         }
         Value method;
         if(!table_get(&instance->structure->methods,name,&method))
             error_at(name_node,"`%s` n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
+        *cache = (InvokeCache){.type = OBJ_INSTANCE, .structure = instance->structure,
+                               .epoch = vm->method_epoch, .field = -1, .method = method};
         return call_value(vm,method,argc);
     }
 
@@ -380,10 +387,13 @@ static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node){
         }
     }
 
-    bool found = false;
-    Value result = natives_call_method(vm,receiver,name,argc,vm->stack_top - argc,&found);
-    if(!found)
+    NativeMethod native = natives_find_method(receiver,name);
+    if(native == NULL)
         error_at(name_node,"%s n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
+    // Un map peut ranger une fonction sous ce nom plus tard : il n'entre pas dans le cache.
+    if(!IS_MAP(receiver))
+        *cache = (InvokeCache){.type = OBJ_TYPE(receiver), .native = native, .field = -1, .method = NONE_VAL};
+    Value result = native(vm,receiver,argc,vm->stack_top - argc);
     vm->stack_top -= argc + 1;
     vm_push(vm,result);
     return false;
@@ -883,9 +893,27 @@ static Value vm_run(VM *vm, int base){
     CASE(OP_INVOKE):{
         ObjString *name = READ_STRING();
         int argc = READ_BYTE();
+        InvokeCache *cache = &frame->closure->function->chunk.caches[READ_SHORT()];
+        Value receiver = vm->stack_top[-argc - 1];
         SYNC();
-        ast_t *name_node = frame->closure->function->chunk.nodes[ip - 3 - frame->closure->function->chunk.code];
-        CALLED(invoke(vm,name,argc,name_node));
+        if(IS_OBJ(receiver) && (int)OBJ_TYPE(receiver) == cache->type){
+            if(cache->native != NULL){
+                Value result = cache->native(vm,receiver,argc,vm->stack_top - argc);
+                vm->stack_top -= argc + 1;
+                PUSH(result);
+                NEXT();
+            }
+            ObjInstance *instance = AS_INSTANCE(receiver);
+            if(instance->structure == cache->structure && cache->epoch == vm->method_epoch){
+                Value callee = cache->field >= 0 ? instance->fields[cache->field] : cache->method;
+                if(cache->field >= 0)
+                    vm->stack_top[-argc - 1] = callee;
+                CALLED(call_value(vm,callee,argc));
+                NEXT();
+            }
+        }
+        ast_t *name_node = frame->closure->function->chunk.nodes[ip - 5 - frame->closure->function->chunk.code];
+        CALLED(invoke(vm,name,argc,name_node,cache));
         NEXT();
     }
     CASE(OP_CLOSURE):{

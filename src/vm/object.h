@@ -244,7 +244,7 @@
         donc ses valeurs dans un simple tableau, et `p.x` est la case 0 si x est
         le premier attribut.
     */
-    typedef struct{
+    typedef struct ObjStruct{
         Obj obj;
         ObjString *name;
         ast_t *definition;

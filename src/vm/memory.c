@@ -187,6 +187,11 @@ static void gc_mark_type(VM *vm, TypeRef *type){
 
 static void gc_mark_chunk(VM *vm, Chunk *chunk){
     gc_mark_array(vm,chunk->constants.values,chunk->constants.count);
+    // Un cache garde sa structure en vie : une autre ne peut pas prendre son adresse.
+    for(int i = 0; i < chunk->cache_count; i++){
+        gc_mark_object(vm,(Obj*)chunk->caches[i].structure);
+        gc_mark_value(vm,chunk->caches[i].method);
+    }
     for(int i = 0; i < chunk->check_count; i++){
         gc_mark_type(vm,&chunk->checks[i].type);
         gc_mark_object(vm,(Obj*)chunk->checks[i].subject);

@@ -13,6 +13,9 @@ void chunk_init(Chunk *chunk){
     chunk->checks = NULL;
     chunk->check_count = 0;
     chunk->check_capacity = 0;
+    chunk->caches = NULL;
+    chunk->cache_count = 0;
+    chunk->cache_capacity = 0;
 }
 
 void chunk_free(Chunk *chunk){
@@ -20,6 +23,7 @@ void chunk_free(Chunk *chunk){
     free(chunk->nodes);
     value_array_free(&chunk->constants);
     free(chunk->checks);
+    free(chunk->caches);
     chunk_init(chunk);
 }
 
@@ -60,4 +64,14 @@ int chunk_add_check(Chunk *chunk, TypeCheck check){
     chunk->checks[chunk->check_count] = check;
     chunk->check_count += 1;
     return chunk->check_count - 1;
+}
+
+int chunk_add_cache(Chunk *chunk){
+    if(chunk->cache_count == chunk->cache_capacity){
+        chunk->cache_capacity = chunk->cache_capacity < 8 ? 8 : chunk->cache_capacity * 2;
+        chunk->caches = ceflo_realloc(chunk->caches,sizeof(InvokeCache) * (size_t)chunk->cache_capacity);
+    }
+    chunk->caches[chunk->cache_count] = (InvokeCache){.type = -1, .field = -1, .method = NONE_VAL};
+    chunk->cache_count += 1;
+    return chunk->cache_count - 1;
 }

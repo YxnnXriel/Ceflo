@@ -61,6 +61,10 @@
         ObjString *name_cast;
         ObjString *name_main;
 
+        // Augmente quand une structure reçoit une méthode : les caches des
+        // OP_INVOKE (chunk.h) qui retiennent une méthode d'instance se vident.
+        uint32_t method_epoch;
+
         bool disassemble;           // `ceflo --dis` : affiche le bytecode avant de l'exécuter
     }VM;
 

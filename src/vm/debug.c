@@ -156,7 +156,8 @@ static int named_call(Chunk *chunk, OpCode op, int offset){
     printf("%-18s %4d  ",opcode_name(op),k);
     print_constant(chunk->constants.values[k]);
     printf("  (%d args)\n",chunk->code[offset + 3]);
-    return offset + 4;
+    // OP_INVOKE a en plus la case de son cache (u16).
+    return op == OP_INVOKE ? offset + 6 : offset + 4;
 }
 
 static const char *type_kind_name(TypeRef *type){

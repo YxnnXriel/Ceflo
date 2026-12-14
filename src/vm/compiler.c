@@ -993,6 +993,10 @@ static void emit_invoke(Compiler *c, ast_t *node, ObjString *name, ast_t *callee
     emit_op(c,OP_INVOKE,node);
     emit_u16(c,make_constant(c,OBJ_VAL(name),callee),callee);
     emit_byte(c,(uint8_t)node->function_call_args->Size,node);
+    int cache = chunk_add_cache(current_chunk(c));
+    if(cache > UINT16_MAX)
+        visitor_error(node,"trop d'appels de méthode dans une fonction");
+    emit_u16(c,cache,node);
 }
 
 /**

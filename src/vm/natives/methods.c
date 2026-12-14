@@ -329,10 +329,9 @@ static const method_t *method_find(method_table_t *table, ObjString *name){
     return NULL;
 }
 
-Value natives_call_method(VM *vm, Value receiver, ObjString *name, int argc, Value *args, bool *found){
-    *found = false;
+NativeMethod natives_find_method(Value receiver, ObjString *name){
     if(!IS_OBJ(receiver))
-        return NONE_VAL;
+        return NULL;
 
     method_table_t *table = NULL;
     switch(OBJ_TYPE(receiver)){
@@ -340,12 +339,15 @@ Value natives_call_method(VM *vm, Value receiver, ObjString *name, int argc, Val
         case OBJ_MAP: table = &Tables[1]; break;
         case OBJ_ENUM: table = &Tables[2]; break;
         case OBJ_STRING: table = &Tables[3]; break;
-        default: return NONE_VAL;
+        default: return NULL;
     }
 
     const method_t *method = method_find(table,name);
-    if(method == NULL)
-        return NONE_VAL;
-    *found = true;
-    return method->function(vm,receiver,argc,args);
+    return method == NULL ? NULL : method->function;
+}
+
+Value natives_call_method(VM *vm, Value receiver, ObjString *name, int argc, Value *args, bool *found){
+    NativeMethod method = natives_find_method(receiver,name);
+    *found = method != NULL;
+    return method == NULL ? NONE_VAL : method(vm,receiver,argc,args);
 }
