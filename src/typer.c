@@ -141,6 +141,11 @@ bool typer_has_type(visitor_t *visitor, ast_t *node, value_t *value, const char 
     if(strcmp(type_name,"map") == 0)
         return value->type == MAP;
 
+    // Promise, Server... : une valeur écrite en C, ou none comme pour un objet
+    const native_class_t *klass = Value_find_class(type_name);
+    if(klass != NULL && typer_find_type(visitor,type_name) == NULL)
+        return value->type == NONE || IS_NATIVE(value,klass);
+
     value_t *found = typer_find_type(visitor,type_name);
     if(found == NULL)
         visitor_error(node,"le type `%s` n'existe pas",type_name);
@@ -173,7 +178,7 @@ value_t *typer_default_value(visitor_t *visitor, ast_t *node, const char *type_n
     if(strcmp(type_name,"map") == 0)
         return makeMap();
 
-    if(typer_find_type(visitor,type_name) == NULL)
+    if(typer_find_type(visitor,type_name) == NULL && Value_find_class(type_name) == NULL)
         visitor_error(node,"le type `%s` n'existe pas",type_name);
 
     return makeNone();

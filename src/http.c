@@ -54,6 +54,14 @@
 #include "include/async.h"
 #include "include/error.h"
 
+// macOS n'a ni SOCK_CLOEXEC ni MSG_NOSIGNAL : SIGPIPE y est coupé par SO_NOSIGPIPE.
+#ifndef SOCK_CLOEXEC
+    #define SOCK_CLOEXEC 0
+#endif
+#ifndef MSG_NOSIGNAL
+    #define MSG_NOSIGNAL 0
+#endif
+
 #define HTTP_HEAD_MAX (64 * 1024)
 #define HTTP_BODY_MAX (32 * 1024 * 1024)
 #define HTTP_IDLE_TIMEOUT 5000.0         // une connexion keep-alive sans nouvelle requête
@@ -67,6 +75,10 @@
 static void http_set_nonblocking(int fd){
     int flags = fcntl(fd,F_GETFL,0);
     fcntl(fd,F_SETFL,flags | O_NONBLOCK);
+    #ifdef SO_NOSIGPIPE
+        int yes = 1;
+        setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof(yes));
+    #endif
 }
 
 static void http_release_fd(void *pointer){
@@ -1020,6 +1032,9 @@ static void http_write_response(visitor_t *visitor, value_t *result, bool head_o
 
 // Le gestionnaire, puis sa promesse. Une erreur donne 500 et s'affiche sur la sortie d'erreur.
 static value_t *http_run_handler(visitor_t *visitor, http_server_t *server, value_t *request){
+    scope_t *scope = visitor->scope;
+    size_t mark = gc_temp_mark();
+
     try_frame_t frame;
     error_try_push(&frame);
     if(setjmp(frame.jump) == 0){
@@ -1030,6 +1045,11 @@ static value_t *http_run_handler(visitor_t *visitor, http_server_t *server, valu
     }
 
     value_t *error = frame.error;
+    visitor->scope = scope;
+    visitor->signal = SIGNAL_NONE;
+    gc_temp_reset(mark);
+    gc_temp_push(request);
+    gc_temp_push(error);
     value_t *message = error->type == MAP ? Value_map_get_name(error,"message") : NULL;
     fflush(stdout);
     fprintf(stderr,"http: erreur dans le gestionnaire : ");

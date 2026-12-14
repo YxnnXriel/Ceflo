@@ -1,0 +1,2 @@
+// attendu: erreur: `then` attend une fonction, pas str
+Promise.resolve(1).then("x")

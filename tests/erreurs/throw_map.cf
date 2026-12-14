@@ -1,0 +1,2 @@
+// attendu: erreur: introuvable
+throw { message: "introuvable", code: 404 }

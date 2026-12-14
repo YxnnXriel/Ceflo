@@ -1,0 +1,29 @@
+l'index 5 n'existe pas (taille : 2) | exceptions.cf:6:14
+texte : boum
+nombre : 43
+perso 7
+rattrapé sans nom
+avec parenthèses : 2
+finally 2
+5
+finally 0
+erreur : zéro
+nettoyage
+extérieur : intérieur
+finally après catch
+relancée : 2
+finally
+tour 0
+finally du tour 0
+finally du tour 1
+tour 2
+finally du tour 2
+finally du tour 3
+none n'a pas d'attribut `b`
+compte : 33
+`n` est de type int, pas str
+impossible de convertir list en int
+l'opérateur `+` ne s'applique pas à number et map
+affichage : pas affichable
+[ 1 ]
+50000

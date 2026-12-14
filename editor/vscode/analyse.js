@@ -13,6 +13,7 @@ const { execFileSync } = require("child_process");
 const KEYWORDS = [
     "for", "in", "while", "if", "else", "match", "case", "var", "const", "func", "lfunc", "return", "import", "from",
     "export", "struct", "enum", "true", "false", "none", "or", "and", "new", "continue", "break",
+    "async", "await", "try", "catch", "finally", "throw",
 ];
 const KEYWORD_SET = new Set(KEYWORDS);
 
@@ -26,6 +27,14 @@ const BUILTINS = {
     format: { params: ["texte"], returns: "str", doc: "Calcule chaque `${...}` du texte." },
     printf: { params: ["texte"], doc: "Affiche `format(texte)`." },
     exit: { params: ["code"], doc: "Arrête le programme." },
+    range: { params: ["debut", "fin", "pas"], returns: "list", doc: "La liste des nombres de `debut` à `fin` (exclu) : `range(3)` donne `[0, 1, 2]`." },
+    type: { params: ["valeur"], returns: "str", doc: "Le nom du type : `\"int\"`, `\"str\"`, le nom d'une structure..." },
+    assert: { params: ["condition", "message"], doc: "Lance une erreur si la condition est fausse." },
+    sleep: { params: ["ms"], doc: "Une promesse tenue après `ms` millisecondes : `await sleep(100)`." },
+    setTimeout: { params: ["fonction", "ms", "arguments..."], returns: "number", doc: "Appelle la fonction après `ms` millisecondes. Retourne son identifiant." },
+    setInterval: { params: ["fonction", "ms", "arguments..."], returns: "number", doc: "Appelle la fonction toutes les `ms` millisecondes. Retourne son identifiant." },
+    clearTimeout: { params: ["id"], returns: "bool", doc: "Annule un `setTimeout`." },
+    clearInterval: { params: ["id"], returns: "bool", doc: "Arrête un `setInterval`." },
 };
 
 const METHODS = {
@@ -37,6 +46,23 @@ const METHODS = {
         length: { params: [], returns: "number", doc: "Le nombre d'éléments." },
         print: { params: [], doc: "Affiche la liste." },
         filter: { params: ["fonction"], returns: "self", doc: "Une nouvelle liste, avec les éléments où la fonction est vraie." },
+        map: { params: ["fonction"], returns: "list", doc: "Une nouvelle liste : la fonction appliquée à chaque élément." },
+        for_each: { params: ["fonction"], doc: "Appelle la fonction pour chaque élément." },
+        reduce: { params: ["fonction", "depart"], doc: "Combine les éléments : `fonction(total, element)`." },
+        find: { params: ["fonction"], returns: "element", doc: "Le premier élément où la fonction est vraie, ou `none`." },
+        find_index: { params: ["fonction"], returns: "number", doc: "L'index du premier élément où la fonction est vraie, ou -1." },
+        some: { params: ["fonction"], returns: "bool", doc: "`true` si la fonction est vraie pour un élément." },
+        every: { params: ["fonction"], returns: "bool", doc: "`true` si la fonction est vraie pour tous les éléments." },
+        index_of: { params: ["valeur"], returns: "number", doc: "L'index de la valeur, ou -1." },
+        contains: { params: ["valeur"], returns: "bool", doc: "`true` si la liste contient la valeur." },
+        join: { params: ["separateur"], returns: "str", doc: "Le texte des éléments, séparés." },
+        reverse: { params: [], returns: "self", doc: "Inverse la liste sur place." },
+        slice: { params: ["debut", "fin"], returns: "self", doc: "Une nouvelle liste, de `debut` à `fin` (exclu). Un index négatif compte depuis la fin." },
+        pop: { params: [], returns: "element", doc: "Enlève et retourne le dernier élément, ou `none`." },
+        insert: { params: ["index", "valeur"], doc: "Insère la valeur à cet index." },
+        clear: { params: [], doc: "Vide la liste." },
+        copy: { params: [], returns: "self", doc: "Une copie de la liste." },
+        sort: { params: ["comparaison"], returns: "self", doc: "Trie sur place, dans l'ordre naturel ou selon `comparaison(a, b)`." },
     },
     map: {
         get: { params: ["cle", "defaut"], doc: "La valeur, ou `none` ou `defaut` si la clé n'existe pas." },
@@ -47,12 +73,33 @@ const METHODS = {
         values: { params: [], returns: "list", doc: "La liste des valeurs, dans l'ordre d'insertion." },
         lenght: { params: [], returns: "number", doc: "Le nombre de clés." },
         length: { params: [], returns: "number", doc: "Le nombre de clés." },
+        entries: { params: [], returns: "list", doc: "La liste des paires `[cle, valeur]`." },
+        copy: { params: [], returns: "self", doc: "Une copie du map." },
+        clear: { params: [], doc: "Enlève toutes les clés." },
+        merge: { params: ["autre"], returns: "self", doc: "Ajoute ou remplace les clés de l'autre map." },
     },
     str: {
         lenght: { params: [], returns: "number", doc: "Le nombre d'octets." },
         length: { params: [], returns: "number", doc: "Le nombre d'octets." },
         format: { params: ["a", "b..."], returns: "str", doc: "Remplace chaque `{}`." },
         split: { params: ["separateur"], returns: "list_str", doc: "Découpe en liste." },
+        upper: { params: [], returns: "str", doc: "Le texte en majuscules." },
+        lower: { params: [], returns: "str", doc: "Le texte en minuscules." },
+        trim: { params: [], returns: "str", doc: "Sans les espaces du début et de la fin." },
+        trim_start: { params: [], returns: "str", doc: "Sans les espaces du début." },
+        trim_end: { params: [], returns: "str", doc: "Sans les espaces de la fin." },
+        index_of: { params: ["texte"], returns: "number", doc: "La position du texte, ou -1." },
+        contains: { params: ["texte"], returns: "bool", doc: "`true` si le texte est dedans." },
+        starts_with: { params: ["texte"], returns: "bool", doc: "`true` si la chaîne commence par ce texte." },
+        ends_with: { params: ["texte"], returns: "bool", doc: "`true` si la chaîne finit par ce texte." },
+        replace: { params: ["ancien", "nouveau"], returns: "str", doc: "Remplace toutes les occurrences." },
+        slice: { params: ["debut", "fin"], returns: "str", doc: "Le morceau de `debut` à `fin` (exclu). Un index négatif compte depuis la fin." },
+        chars: { params: [], returns: "list", doc: "La liste des caractères." },
+        lines: { params: [], returns: "list_str", doc: "La liste des lignes." },
+        reverse: { params: [], returns: "str", doc: "Le texte à l'envers." },
+        count: { params: ["texte"], returns: "number", doc: "Le nombre d'occurrences." },
+        pad_start: { params: ["largeur", "remplissage"], returns: "str", doc: "Complète au début : `\"42\".pad_start(5, \"0\")` donne `00042`." },
+        pad_end: { params: ["largeur", "remplissage"], returns: "str", doc: "Complète à la fin." },
     },
     enum: {
         values: { params: [], returns: "list_items", doc: "La liste des éléments, dans leur ordre." },
@@ -107,6 +154,124 @@ const STANDARD_MODULES = {
             lancer: "Lance la commande dans le shell : elle affiche son texte. Retourne son code de sortie.",
         },
     },
+    json: {
+        source: `
+            func parse(texte::str) { return {} }
+            func stringify(valeur, indentation) : str { }
+        `,
+        docs: {
+            parse: "Lit un texte JSON : un objet devient un map, un tableau une liste, null `none`.",
+            stringify: "Le texte JSON de la valeur, sur une ligne ou indenté : `stringify(v, 2)`.",
+        },
+        variadic: { stringify: ["valeur", "indentation..."] },
+    },
+    http: {
+        source: `
+            func serve(port, gestionnaire) { return none }
+            func fetch(url::str, options) { return none }
+            func router() { return none }
+            func json(valeur, status) : map { }
+            func text(texte::str, status) : map { }
+            func html(texte::str, status) : map { }
+            func redirect(url::str, status) : map { }
+            func file(chemin::str) : map { }
+            func encode(texte::str) : str { }
+            func decode(texte::str) : str { }
+            func parse_query(texte::str) : map { }
+        `,
+        docs: {
+            serve: "Écoute sur un port : `serve(8080, gestionnaire)` ou `serve({ port, host }, routeur)`. Le gestionnaire reçoit la requête et retourne la réponse.",
+            fetch: "Une promesse de la réponse `{ status, ok, headers, body, json() }`. Options : `{ method, headers, body, timeout }`.",
+            router: "Un routeur : `app.get(\"/users/:id\", f)`, `post`, `put`, `patch`, `delete`, `all`, `fallback`.",
+            json: "Une réponse JSON : `json(valeur, 201)`.",
+            text: "Une réponse en texte brut.",
+            html: "Une réponse HTML.",
+            redirect: "Une redirection : `redirect(\"/ailleurs\")`.",
+            file: "Le fichier avec son Content-Type, ou une réponse 404.",
+            encode: "Encode un texte pour une adresse : `a b` donne `a%20b`.",
+            decode: "Décode un texte d'adresse.",
+            parse_query: "`\"a=1&b=2\"` donne `{ a: \"1\", b: \"2\" }`.",
+        },
+        variadic: {
+            fetch: ["url", "options..."],
+            json: ["valeur", "status..."],
+            text: ["texte", "status..."],
+            html: ["texte", "status..."],
+            redirect: ["url", "status..."],
+        },
+    },
+    math: {
+        source: `
+            const PI = 3.14
+            const E = 2.71
+            const INF = 1
+            const NAN = 0
+            func sqrt(x::number) : number { }
+            func cbrt(x::number) : number { }
+            func abs(x::number) : number { }
+            func floor(x::number) : number { }
+            func ceil(x::number) : number { }
+            func round(x::number) : number { }
+            func trunc(x::number) : number { }
+            func sin(x::number) : number { }
+            func cos(x::number) : number { }
+            func tan(x::number) : number { }
+            func asin(x::number) : number { }
+            func acos(x::number) : number { }
+            func atan(x::number) : number { }
+            func atan2(y::number, x::number) : number { }
+            func exp(x::number) : number { }
+            func log(x::number) : number { }
+            func log2(x::number) : number { }
+            func log10(x::number) : number { }
+            func pow(x::number, y::number) : number { }
+            func hypot(x::number, y::number) : number { }
+            func sign(x::number) : number { }
+            func min(a, b) : number { }
+            func max(a, b) : number { }
+            func clamp(x::number, bas::number, haut::number) : number { }
+            func is_nan(x) : bool { }
+            func is_finite(x) : bool { }
+            func random() : number { }
+            func random_int(a::number, b::number) : number { }
+            func choice(liste::list) { return none }
+            func shuffle(liste::list) : list { }
+            func seed(n::number) { }
+        `,
+        variadic: { min: ["a", "b..."], max: ["a", "b..."] },
+        docs: {
+            random: "Un nombre dans [0, 1[.",
+            random_int: "Un entier entre a et b, les deux compris.",
+            choice: "Un élément de la liste au hasard, ou `none`.",
+            shuffle: "Mélange la liste sur place.",
+            seed: "Fixe le hasard : la même graine redonne la même suite.",
+            clamp: "x ramené entre bas et haut.",
+        },
+    },
+    time: {
+        source: `
+            func now() : number { }
+            func monotonic() : number { }
+            func date(ms, utc) { return { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0, ms: 0, weekday: 0 } }
+            func format(ms, modele::str, utc) : str { }
+            func iso(ms) : str { }
+            func timestamp(annee, mois, jour, heure, minute, seconde, utc) : number { }
+        `,
+        docs: {
+            now: "Les millisecondes depuis le 1er janvier 1970 (UTC).",
+            monotonic: "Des millisecondes qui ne reculent jamais, pour mesurer une durée.",
+            date: "`{ year, month, day, hour, minute, second, ms, weekday }`, en heure locale ou UTC.",
+            format: "Le texte de la date, comme strftime : `format(ms, \"%d/%m/%Y\")`.",
+            iso: "`2026-12-14T17:39:00.123Z`.",
+            timestamp: "Les millisecondes d'une date : `timestamp(2026, 12, 14)`.",
+        },
+        variadic: {
+            date: ["ms...", "utc..."],
+            format: ["ms", "modele", "utc..."],
+            iso: ["ms..."],
+            timestamp: ["annee", "mois", "jour", "heure..."],
+        },
+    },
 };
 
 const standardCache = new Map();
@@ -118,9 +283,10 @@ function standardModule(name) {
     const description = STANDARD_MODULES[name];
     const module = new Module(description.source, null, null);
     for (const [functionName, symbol] of module.scope.symbols) {
+        if (!symbol.func) continue;
         symbol.func.standard = true;
-        symbol.func.doc = description.docs[functionName];
-        if (description.variadic[functionName]) {
+        symbol.func.doc = (description.docs || {})[functionName];
+        if (description.variadic && description.variadic[functionName]) {
             symbol.func.params = description.variadic[functionName];
             symbol.func.variadic = true;
         }
