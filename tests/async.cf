@@ -129,6 +129,14 @@ var toutes = []
 for var i = 0; i < 1000; i += 1 { toutes.append(carre(i)) }
 println(await Promise.all(toutes).then(lfunc(l) { return l.reduce(lfunc(a, b) { return a + b }) }))
 
+// Une commande du système, sans bloquer les autres fibres
+import os
+var tic = 0
+var horloge = setInterval(lfunc() { tic += 1 }, 10)
+var commandes = await Promise.all([os.commande_async("sleep 0.1; echo un"), os.commande_async("echo deux; exit 3")])
+clearInterval(horloge)
+println(commandes, " ", tic > 2)
+
 // Ce qui reste à faire après la fin du script se fait quand même
 setTimeout(lfunc() { println("après la fin du script") }, 5)
 println("fin du script")

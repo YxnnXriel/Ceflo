@@ -603,13 +603,7 @@ static const char *http_mime_type(const char *path){
     return "application/octet-stream";
 }
 
-// file("public/index.html") : le fichier avec son Content-Type, ou une réponse 404
-static value_t *http_file(visitor_t *visitor, ast_t *node, value_t **args, int argc){
-    (void)visitor;
-    Value_check_args(node,"file",argc,1);
-    Value_check_type(node,"file",args[0],STRING);
-    const char *path = AS_STRING(args[0])->str;
-
+static value_t *http_file_response(const char *path){
     struct stat info;
     char *content = stat(path,&info) == 0 && S_ISREG(info.st_mode) ? readFile(path) : NULL;
     if(content == NULL)
@@ -618,6 +612,70 @@ static value_t *http_file(visitor_t *visitor, ast_t *node, value_t **args, int a
     value_t *body = http_text(content,(size_t)info.st_size);
     free(content);
     return http_make_response(200,http_mime_type(path),body);
+}
+
+// file("public/index.html") : le fichier avec son Content-Type, ou une réponse 404
+static value_t *http_file(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"file",argc,1);
+    Value_check_type(node,"file",args[0],STRING);
+    return http_file_response(AS_STRING(args[0])->str);
+}
+
+/**
+ * @brief le gestionnaire de static(dossier) : le fichier du chemin demandé, dans ce dossier.
+ *        Avec une route "/public/" suivie d'une étoile, le chemin est ce que capture l'étoile.
+ *        Un `..` ne sort jamais du dossier, et un dossier donne son index.html.
+ */
+static value_t *http_static_handler(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    Value_check_args(node,"static",argc,1);
+    value_t *request = args[0];
+    value_t *root = visitor->bound;
+    if(request->type != MAP)
+        visitor_error(node,"`static` attend une requête (un map), pas %s",Value_type_name(request));
+
+    value_t *params = Value_map_get_name(request,"params");
+    value_t *wanted = params != NULL && params->type == MAP ? Value_map_get_name(params,"*") : NULL;
+    if(wanted == NULL || wanted->type != STRING)
+        wanted = Value_map_get_name(request,"path");
+    const char *path = wanted != NULL && wanted->type == STRING ? AS_STRING(wanted)->str : "";
+
+    buffer_t full;
+    newBuffer(&full);
+    Buffer_Append(&full,AS_STRING(root)->str,(size_t)AS_STRING(root)->lenght);
+
+    // Chaque morceau du chemin est ajouté seul : `..` et `.` sont refusés.
+    bool refused = wanted != NULL && wanted->type == STRING && strlen(path) != (size_t)AS_STRING(wanted)->lenght;
+    const char *cursor = path;
+    while(*cursor != '\0' && !refused){
+        while(*cursor == '/')
+            cursor++;
+        size_t size = strcspn(cursor,"/");
+        if(size == 0)
+            break;
+        if((size == 1 && cursor[0] == '.') || (size == 2 && cursor[0] == '.' && cursor[1] == '.') || memchr(cursor,'\\',size) != NULL)
+            refused = true;
+        Buffer_Append_Char(&full,'/');
+        Buffer_Append(&full,cursor,size);
+        cursor += size;
+    }
+
+    struct stat info;
+    if(!refused && stat(full.data,&info) == 0 && S_ISDIR(info.st_mode))
+        Buffer_Append_Str(&full,"/index.html");
+
+    value_t *response = refused ?
+        http_make_response(404,"text/plain; charset=utf-8",makeString("introuvable")) : http_file_response(full.data);
+    Buffer_Free(&full);
+    return response;
+}
+
+// static("public") : un gestionnaire qui sert les fichiers du dossier
+static value_t *http_static(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"static",argc,1);
+    Value_check_type(node,"static",args[0],STRING);
+    return makeBuiltinBound("static",&http_static_handler,args[0]);
 }
 
 static value_t *http_encode(visitor_t *visitor, ast_t *node, value_t **args, int argc){
@@ -673,12 +731,14 @@ static value_t *http_body_json(visitor_t *visitor, ast_t *node, value_t **args, 
 */
 typedef struct{
     value_t *routes;
+    value_t *middlewares;  // appelés avant les routes : une réponse autre que none arrête la requête
     value_t *fallback;     // le gestionnaire quand rien ne correspond, ou NULL
 }http_router_t;
 
 static void router_trace(void *data){
     http_router_t *router = data;
     gc_mark_value(router->routes);
+    gc_mark_value(router->middlewares);
     gc_mark_value(router->fallback);
 }
 
@@ -695,8 +755,10 @@ static value_t *router_delete(visitor_t *v, ast_t *n, value_t *s, value_t **a, i
 static value_t *router_all(visitor_t *v, ast_t *n, value_t *s, value_t **a, int c){ return router_method(v,n,s,a,c,"*"); }
 static value_t *router_handle(visitor_t *visitor, ast_t *node, value_t *self, value_t **args, int argc);
 static value_t *router_fallback(visitor_t *visitor, ast_t *node, value_t *self, value_t **args, int argc);
+static value_t *router_use(visitor_t *visitor, ast_t *node, value_t *self, value_t **args, int argc);
 
 static const native_method_t router_methods[] = {
+    {"use",&router_use},
     {"get",&router_get},
     {"post",&router_post},
     {"put",&router_put},
@@ -721,6 +783,7 @@ static value_t *http_router(visitor_t *visitor, ast_t *node, value_t **args, int
     http_router_t *router = ceflo_alloc(sizeof(*router));
     value_t *self = makeNative(&router_class,router);
     router->routes = makeList();
+    router->middlewares = makeList();
     return self;
 }
 
@@ -748,6 +811,16 @@ static value_t *router_fallback(visitor_t *visitor, ast_t *node, value_t *self, 
     if(!http_is_callable(args[0]))
         visitor_error(node,"`fallback` attend une fonction, pas %s",Value_type_name(args[0]));
     ((http_router_t*)AS_NATIVE(self))->fallback = args[0];
+    return self;
+}
+
+// use(f) : f(req) passe avant chaque route. Si elle retourne autre chose que none, c'est la réponse.
+static value_t *router_use(visitor_t *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"use",argc,1);
+    if(!http_is_callable(args[0]))
+        visitor_error(node,"`use` attend une fonction, pas %s",Value_type_name(args[0]));
+    Value_list_append(((http_router_t*)AS_NATIVE(self))->middlewares,args[0]);
     return self;
 }
 
@@ -806,6 +879,14 @@ static value_t *router_dispatch(visitor_t *visitor, ast_t *node, value_t *self, 
     const char *path = path_value != NULL && path_value->type == STRING ? AS_STRING(path_value)->str : "/";
     size_t path_size = strlen(path);
     bool path_known = false;
+
+    // Les middlewares sont attendus un par un : ils peuvent être async.
+    list_t *middlewares = AS_LIST(router->middlewares);
+    for(int i = 0; i < middlewares->Size; i++){
+        value_t *answer = async_await(visitor,node,http_call_handler(visitor,node,middlewares->Item[i],request));
+        if(answer->type != NONE)
+            return answer;
+    }
 
     list_t *routes = AS_LIST(router->routes);
     for(int i = 0; i + 2 < routes->Size; i += 3){
@@ -1487,6 +1568,7 @@ static const module_function_t Http_List[] = {
     {"html",&http_html},
     {"redirect",&http_redirect},
     {"file",&http_file},
+    {"static",&http_static},
     {"encode",&http_encode},
     {"decode",&http_decode_builtin},
     {"parse_query",&http_parse_query_builtin},

@@ -24,4 +24,13 @@ true
 `fetch` : l'adresse doit commencer par http:// (`ftp://exemple.com/`)
 a%20b%2F%C3%A9 a b/é { "a" : "1" , "b" : "x y" }
 404 text/plain; charset=utf-8
+401 false text/plain; charset=utf-8 [refusé]
+200 true text/plain; charset=utf-8 [bienvenue]
+200 text/plain; charset=utf-8 println("outils chargé")
+200
+404
+404
+404
+404
+[ "GET /prive" , "GET /prive" , "GET /statique/outils.cf" , "GET /statique/geometrie/formes.cf" , "GET /statique/../async.cf" , "GET /statique/../async.cf" , "GET /statique/absent.cf" , "GET /statique/geometrie" ]
 fin
