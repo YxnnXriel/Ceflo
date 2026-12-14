@@ -116,3 +116,13 @@ bool ceflo_stack_exceeded(void){
     size_t used = here < stack_base ? (size_t)(stack_base - here) : (size_t)(here - stack_base);
     return used + STACK_MARGIN > stack_limit;
 }
+
+void ceflo_stack_get(char **base, size_t *limit){
+    *base = stack_base;
+    *limit = stack_limit;
+}
+
+void ceflo_stack_set(char *base, size_t limit){
+    stack_base = base;
+    stack_limit = limit;
+}

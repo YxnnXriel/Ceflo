@@ -28,6 +28,7 @@
         ENUM,
         ENUM_VALUE,
         GENERIC,
+        NATIVE,
     }type_ceflo;
 
     // Une fonction écrite en C : les builtins et les bibliothèques natives (.so)
@@ -44,10 +45,45 @@
         struct SCOPE_STRUCT *closure;
     }Func_t;
 
+    // `bound` est une valeur attachée à la fonction : elle la lit dans visitor->bound.
+    // C'est ainsi que resolve() sait quelle promesse tenir.
     typedef struct{
         const char *name;
         ceflo_func_t function;
+        struct VALUE_STRUCT *bound;
     }Builtin_t;
+
+    /*
+        Une valeur écrite en C, avec ses méthodes : une promesse, un serveur...
+        La classe dit comment la parcourir pour le garbage collector et comment la libérer.
+    */
+    typedef struct VALUE_STRUCT *(*native_method_func_t)(
+        struct VISITOR_STRUCT *visitor,
+        ast_t *node,
+        struct VALUE_STRUCT *self,
+        struct VALUE_STRUCT **args,
+        int argc
+    );
+
+    typedef struct{
+        const char *name;
+        native_method_func_t func;
+    }native_method_t;
+
+    typedef struct NATIVE_CLASS{
+        const char *name;                                   // le nom du type : `::Promise`
+        void (*trace)(void *data);                          // marque les valeurs gardées (gc_mark_value)
+        void (*destroy)(void *data);                        // libère data
+        // Lit `valeur.nom`. Retourne NULL si l'attribut n'existe pas.
+        struct VALUE_STRUCT *(*get)(struct VALUE_STRUCT *self, const char *name);
+        void (*to_buffer)(struct VISITOR_STRUCT *visitor, buffer_t *buffer, struct VALUE_STRUCT *self);
+        const native_method_t *methods;                     // terminé par {NULL, NULL}
+    }native_class_t;
+
+    typedef struct{
+        const native_class_t *klass;
+        void *data;
+    }Native_t;
 
     typedef struct{
         ast_t *definition;
@@ -89,6 +125,7 @@
             Enum_t enumValue;
             EnumValue_t enumItem;
             void *GenericValue;
+            Native_t nativeValue;
         }as;
     }value_t;
 
@@ -98,6 +135,8 @@
     #define AS_STRING(value) ((value)->as.stringValue)
     #define AS_LIST(value) ((value)->as.listValue)
     #define AS_MAP(value) ((value)->as.mapValue)
+    #define AS_NATIVE(value) ((value)->as.nativeValue.data)
+    #define IS_NATIVE(value, klass_ptr) ((value)->type == NATIVE && (value)->as.nativeValue.klass == (klass_ptr))
 
     // Créer une valeur. Elles sont toutes gérées par le garbage collector.
     value_t *makeNone(void);
@@ -114,6 +153,12 @@
     value_t *makeStruct(ast_t *definition, struct SCOPE_STRUCT *closure);
     value_t *makeEnum(ast_t *definition);
     value_t *makeGeneric(void *x);
+    value_t *makeBuiltinBound(const char *name, ceflo_func_t function, value_t *bound);
+    value_t *makeNative(const native_class_t *klass, void *data);
+
+    // Les classes natives connues par leur nom, pour `::Promise`.
+    void Value_register_class(const native_class_t *klass);
+    const native_class_t *Value_find_class(const char *name);
     void freeValue(value_t *value);
 
     void Value_list_append(value_t *list, value_t *item);
@@ -143,6 +188,9 @@
     // Texte d'une valeur : le résultat doit être libéré avec Buffer_Free.
     void Value_to_buffer(struct VISITOR_STRUCT *visitor, buffer_t *buffer, value_t *value);
     void Value_print(struct VISITOR_STRUCT *visitor, FILE *file, value_t *value);
+    // Après une erreur rattrapée : les valeurs en cours d'affichage ne le sont plus.
+    void Value_printing_reset(void);
+    void Value_printing_free(void);
     value_t *Value_to_string(struct VISITOR_STRUCT *visitor, value_t *value);
 
     // Vérifie le nombre d'arguments d'une fonction native.
@@ -151,6 +199,9 @@
     void Value_check_type(ast_t *node, const char *name, value_t *value, type_ceflo expected);
 
     // Méthodes de list, map et str : retourne NULL si la méthode n'existe pas.
+    // Une erreur de type pour une méthode : `name` attend `expected`.
+    void Value_check_text(ast_t *node, const char *name, value_t *value);
+
     value_t *Value_call_method(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, const char *name, value_t **args, int argc);
 
 #endif

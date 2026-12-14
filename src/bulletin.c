@@ -120,6 +120,7 @@ static value_t *bulletin_format(visitor_t *visitor, ast_t *node, value_t **args,
 
     buffer_t out;
     newBuffer(&out);
+    error_hold(&out,error_release_buffer);
 
     for(int i = 0; i < format->lenght; i++){
         char carac = format->str[i];
@@ -137,16 +138,15 @@ static value_t *bulletin_format(visitor_t *visitor, ast_t *node, value_t **args,
                 if(format->str[end] == '}' && --depth == 0)
                     break;
             }
-            if(depth != 0){
-                Buffer_Free(&out);
+            if(depth != 0)
                 visitor_error(node,"`format` : ${ n'est jamais fermé");
-            }
 
             buffer_t expr;
             newBuffer(&expr);
             Buffer_Append(&expr,format->str + start,(size_t)(end - start));
-            value_t *value = visitor_visit(visitor,bulletin_format_parse(expr.data));
+            ast_t *parsed = bulletin_format_parse(expr.data);
             Buffer_Free(&expr);
+            value_t *value = visitor_visit(visitor,parsed);
 
             Value_to_buffer(visitor,&out,value);
             i = end;
@@ -155,6 +155,7 @@ static value_t *bulletin_format(visitor_t *visitor, ast_t *node, value_t **args,
         }
     }
 
+    error_drop(&out);
     value_t *result = makeStringLenght(out.data,(int)out.size);
     Buffer_Free(&out);
     return result;

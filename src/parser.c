@@ -21,6 +21,7 @@ static ast_t *parser_parse_block(parser_t *parser);
 static ast_t *parser_parse_expr(parser_t *parser);
 static ast_t *parser_parse_factor(parser_t *parser);
 static ast_t *parser_parse_function_definition(parser_t *parser);
+static ast_t *parser_parse_async(parser_t *parser);
 
 
 //                          ===================================== $OUTILS ==============================================
@@ -92,6 +93,17 @@ static char *parser_eat_id(parser_t *parser){
     if(TYPE(parser) != TOKEN_ID)
         parser_error_expected(parser,"identifiant");
     allowChar(&name,VALUE(parser));
+    parser_advance(parser);
+    return name;
+}
+
+
+// Après un `.`, un mot réservé est un nom comme un autre : `promesse.catch(f)`.
+static char *parser_eat_member(parser_t *parser){
+    if(!token_is_keyword(TYPE(parser)))
+        return parser_eat_id(parser);
+    char *name = NULL;
+    allowChar(&name,token_to_string(TYPE(parser)));
     parser_advance(parser);
     return name;
 }
@@ -268,6 +280,8 @@ static ast_t *parser_parse_primary(parser_t *parser){
             return parser_parse_type_call(parser);
         case TOKEN_LFUNC:
             return parser_parse_function_definition(parser);
+        case TOKEN_ASYNC:
+            return parser_parse_async(parser);
         case TOKEN_LPARENT:
             parser_advance(parser);
             node = parser_parse_expr(parser);
@@ -294,7 +308,7 @@ static ast_t *parser_parse_postfix(parser_t *parser){
             access->left = value;
             access->colone = parser->current.colone;
             access->line = parser->current.line;
-            access->variable_name = parser_eat_id(parser);
+            access->variable_name = parser_eat_member(parser);
             value = access;
         }else if(TYPE(parser) == TOKEN_LBRACE && !parser->current.newline_before){
             ast_t *access = parser_new_node(parser,AST_LIST_ACCESS);
@@ -316,6 +330,14 @@ static ast_t *parser_parse_postfix(parser_t *parser){
 
 static ast_t *parser_parse_factor(parser_t *parser){
     parser_check_depth(parser);
+
+    // await f() + 1 se lit (await f()) + 1
+    if(TYPE(parser) == TOKEN_AWAIT){
+        ast_t *await = parser_new_node(parser,AST_AWAIT);
+        parser_advance(parser);
+        await->right = parser_parse_factor(parser);
+        return await;
+    }
 
     if(TYPE(parser) == TOKEN_MINUS || TYPE(parser) == TOKEN_NOT){
         ast_t *unop = parser_new_node(parser,AST_UNOP);
@@ -539,6 +561,16 @@ static ast_t *parser_parse_function_definition(parser_t *parser){
     return function;
 }
 
+// async func nom() { }  ou  async lfunc() { } : l'appel retourne une promesse
+static ast_t *parser_parse_async(parser_t *parser){
+    parser_eat(parser,TOKEN_ASYNC);
+    if(TYPE(parser) != TOKEN_FUNC && TYPE(parser) != TOKEN_LFUNC)
+        parser_error_expected(parser,"func");
+    ast_t *function = parser_parse_function_definition(parser);
+    function->is_async = true;
+    return function;
+}
+
 static void parser_check_struct_method(parser_t *parser, ast_t *structure, ast_t *method){
     for(int i = 0; i < structure->struct_definition_item->Size; i++){
         ast_t *item = List_Get(structure->struct_definition_item,i);
@@ -578,8 +610,10 @@ static ast_t *parser_parse_struct_definition(parser_t *parser){
         ast_t *item = NULL;
         if(TYPE(parser) == TOKEN_VAR || TYPE(parser) == TOKEN_CONST){
             item = parser_parse_variable_definition(parser);
-        }else if(TYPE(parser) == TOKEN_FUNC){
-            item = parser_parse_function_definition(parser);
+        }else if(TYPE(parser) == TOKEN_FUNC || TYPE(parser) == TOKEN_ASYNC){
+            item = TYPE(parser) == TOKEN_ASYNC ? parser_parse_async(parser) : parser_parse_function_definition(parser);
+            if(item->type != AST_FUNCTION_DEFINITION)
+                parser_error_here(parser,"une méthode a un nom : `async func nom() { }`");
             parser_check_struct_method(parser,structure,item);
         }else{
             parser_error_here(parser,"une structure contient seulement des `var`, des `const` et des `func`");
@@ -863,6 +897,41 @@ static ast_t *parser_parse_for(parser_t *parser){
     return ast_for;
 }
 
+// try { } catch e { } finally { }    (catch ou finally, ou les deux)
+static ast_t *parser_parse_try(parser_t *parser){
+    ast_t *ast_try = parser_new_node(parser,AST_TRY);
+    parser_advance(parser);
+    ast_try->if_body = parser_parse_block(parser);
+
+    if(parser_match(parser,TOKEN_CATCH)){
+        bool parenthesis = parser_match(parser,TOKEN_LPARENT);
+        if(TYPE(parser) == TOKEN_ID)
+            ast_try->variable_name = parser_eat_id(parser);
+        if(parenthesis)
+            parser_eat(parser,TOKEN_RPARENT);
+        ast_try->if_other = parser_parse_block(parser);
+    }
+
+    if(parser_match(parser,TOKEN_FINALLY))
+        ast_try->else_body = parser_parse_block(parser);
+
+    if(ast_try->if_other == NULL && ast_try->else_body == NULL)
+        parser_error_expected(parser,"catch");
+
+    return ast_try;
+}
+
+// throw valeur : la valeur doit commencer sur la même ligne
+static ast_t *parser_parse_throw(parser_t *parser){
+    ast_t *ast_throw = parser_new_node(parser,AST_THROW);
+    parser_advance(parser);
+    if(parser->current.newline_before || TYPE(parser) == TOKEN_RBRACKET ||
+       TYPE(parser) == TOKEN_SEMI || TYPE(parser) == TOKEN_EOF)
+        parser_error_here(parser,"`throw` attend une valeur sur la même ligne");
+    ast_throw->return_expr = parser_parse_expr(parser);
+    return ast_throw;
+}
+
 static ast_t *parser_parse_loop_jump(parser_t *parser, ast_type type){
     if(parser->loop_depth == 0)
         parser_error_here(parser,"`break` et `continue` s'utilisent dans une boucle");
@@ -946,6 +1015,37 @@ static ast_t *parser_parse_include(parser_t *parser){
     return include;
 }
 
+/**
+ * @brief import os  /  import geometrie.formes  /  import "outils.cf" as outils
+ *        Le module entier arrive dans un map : os.lire("a.txt")
+ */
+static ast_t *parser_parse_import(parser_t *parser){
+    ast_t *include = parser_new_node(parser,AST_INCLUDE);
+    parser_advance(parser);
+    include->is_namespace = true;
+
+    bool is_string = TYPE(parser) == TOKEN_STRING;
+    char *last = NULL;
+    parser_parse_include_path(parser,include);
+
+    if(TYPE(parser) == TOKEN_ID && strcmp(VALUE(parser),"as") == 0 && !parser->current.newline_before){
+        parser_advance(parser);
+        include->variable_definition_name = parser_eat_id(parser);
+    }else if(is_string){
+        parser_error_expected(parser,"as");
+    }else{
+        // import a.b.c donne le nom c
+        const char *path = include->variable_name;
+        const char *slash = strrchr(path,'/');
+        const char *start = slash != NULL ? slash + 1 : path;
+        allowChar(&last,start);
+        last[strlen(last) - 3] = '\0';
+        include->variable_definition_name = last;
+    }
+
+    return include;
+}
+
 // export :: [a, b]
 static ast_t *parser_parse_export(parser_t *parser){
     if(parser->block_depth > 0)
@@ -1013,6 +1113,9 @@ static ast_t *parser_parse_statment(parser_t *parser){
         case TOKEN_BREAK: return parser_parse_loop_jump(parser,AST_BREAK);
         case TOKEN_CONTINUE: return parser_parse_loop_jump(parser,AST_CONTINUE);
         case TOKEN_FROM: return parser_parse_include(parser);
+        case TOKEN_IMPORT: return parser_parse_import(parser);
+        case TOKEN_TRY: return parser_parse_try(parser);
+        case TOKEN_THROW: return parser_parse_throw(parser);
         case TOKEN_EXPORT: return parser_parse_export(parser);
         default: return parser_parse_assignement(parser);
     }
