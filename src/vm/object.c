@@ -20,13 +20,19 @@ uint32_t string_hash(const char *chars, int length){
 // autant que le construire, et `s += "ab"` dans une boucle deviendrait très lent.
 #define STRING_INTERN_MAX 32
 
-static ObjString *string_allocate(VM *vm, int length, uint32_t hash, bool interned){
-    ObjString *string = (ObjString*)vm_allocate_object(vm,sizeof(ObjString) + (size_t)length + 1,OBJ_STRING);
+static ObjString *string_allocate_capacity(VM *vm, int length, int capacity, uint32_t hash, bool interned){
+    ObjString *string = (ObjString*)vm_allocate_object(vm,sizeof(ObjString) + (size_t)capacity + 1,OBJ_STRING);
     string->length = length;
     string->hash = hash;
     string->interned = interned;
+    string->unique = false;
+    string->capacity = capacity;
     string->chars[length] = '\0';
     return string;
+}
+
+static ObjString *string_allocate(VM *vm, int length, uint32_t hash, bool interned){
+    return string_allocate_capacity(vm,length,length,hash,interned);
 }
 
 ObjString *string_copy(VM *vm, const char *chars, int length){
@@ -56,6 +62,10 @@ ObjString *string_new(VM *vm, const char *chars, int length){
 
 ObjString *string_reserve(VM *vm, int length){
     return string_allocate(vm,length,0,false);
+}
+
+ObjString *string_reserve_capacity(VM *vm, int length, int capacity){
+    return string_allocate_capacity(vm,length,capacity,0,false);
 }
 
 // 0 veut dire "pas encore calculé" : un hash qui vaut vraiment 0 est simplement recalculé.

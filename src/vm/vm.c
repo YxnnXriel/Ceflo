@@ -634,6 +634,48 @@ static inline double modulo(double a, double b){
 }
 
 
+// `a + b` pour `a += b`. Une chaîne plus un texte ou un char : si a est unique
+// (voir ObjString), le texte s'ajoute dans la place qui reste, sinon dans une
+// nouvelle chaîne unique qui en garde pour la suite (sa place double à chaque
+// fois : `s += x` en boucle coûte alors un temps linéaire, pas quadratique).
+// Tout le reste est le `+` ordinaire.
+static Value append(VM *vm, Value a, Value b){
+    if(!IS_STRING(a) || !(IS_STRING(b) || IS_CHAR(b)))
+        return vm_binary(vm,OP_ADD,a,b);
+
+    ObjString *string = AS_STRING(a);
+    char character = IS_CHAR(b) ? AS_CHAR(b) : 0;
+    const char *added = IS_CHAR(b) ? &character : AS_CSTRING(b);
+    size_t added_length = IS_CHAR(b) ? 1 : (size_t)AS_STRING(b)->length;
+    size_t length = (size_t)string->length + added_length;
+    if(length > (size_t)INT32_MAX)
+        vm_error(vm,"chaîne trop longue");
+
+    if(string->unique && length <= (size_t)string->capacity){
+        memcpy(string->chars + string->length,added,added_length);
+        string->length = (int)length;
+        string->chars[length] = '\0';
+        string->hash = 0;
+        return a;
+    }
+
+    size_t capacity = length;
+    if(string->unique){
+        capacity = (size_t)string->capacity * 2;
+        if(capacity < length)
+            capacity = length;
+        if(capacity > (size_t)INT32_MAX)
+            capacity = (size_t)INT32_MAX;
+    }
+    // a et b restent sur la pile (ou dans la variable) si le GC passe ici.
+    ObjString *result = string_reserve_capacity(vm,(int)length,(int)capacity);
+    memcpy(result->chars,string->chars,(size_t)string->length);
+    memcpy(result->chars + string->length,added,added_length);
+    result->unique = true;
+    return OBJ_VAL(result);
+}
+
+
 //                          ===================================== $BOUCLE ==============================================
 
 
@@ -711,6 +753,7 @@ static Value vm_run(VM *vm, int base){
             LABEL(OP_IMPORT), LABEL(OP_IMPORT_NAME), LABEL(OP_IMPORT_VALUE), LABEL(OP_IMPORT_ALL), LABEL(OP_IMPORT_NATIVE),
             LABEL(OP_EXPORT),
             LABEL(OP_SET_LOCAL_POP), LABEL(OP_ADD_LOCAL), LABEL(OP_GET_SELF_FIELD), LABEL(OP_SET_SELF_FIELD),
+            LABEL(OP_GET_LOCAL_OWN), LABEL(OP_GET_GLOBAL_OWN), LABEL(OP_APPEND),
         };
         #define CASE(op) L_##op
         #define NEXT() goto *labels[READ_BYTE()]
@@ -741,9 +784,19 @@ static Value vm_run(VM *vm, int base){
 
     // ======== variables ========
 
-    CASE(OP_GET_LOCAL): PUSH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_GET_LOCAL):{
+        Value value = slots[READ_BYTE()];
+        value_share(value);
+        PUSH(value);
+        NEXT();
+    }
     CASE(OP_SET_LOCAL): slots[READ_BYTE()] = PEEK(0); NEXT();
-    CASE(OP_GET_UPVALUE): PUSH(*frame->closure->upvalues[READ_BYTE()]->location); NEXT();
+    CASE(OP_GET_UPVALUE):{
+        Value value = *frame->closure->upvalues[READ_BYTE()]->location;
+        value_share(value);
+        PUSH(value);
+        NEXT();
+    }
     CASE(OP_SET_UPVALUE): *frame->closure->upvalues[READ_BYTE()]->location = PEEK(0); NEXT();
 
     CASE(OP_GET_GLOBAL):{
@@ -753,6 +806,7 @@ static Value vm_run(VM *vm, int base){
             SYNC();
             value = undefined_global(vm,module,index);
         }
+        value_share(value);
         PUSH(value);
         NEXT();
     }
@@ -1129,8 +1183,33 @@ static Value vm_run(VM *vm, int base){
             *local = NUMBER_VAL(AS_NUMBER(*local) + AS_NUMBER(step));
         }else{
             SYNC();
-            *local = vm_binary(vm,OP_ADD,*local,step);
+            *local = append(vm,*local,step);
         }
+        NEXT();
+    }
+    CASE(OP_GET_LOCAL_OWN): PUSH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_GET_GLOBAL_OWN):{
+        int index = READ_SHORT();
+        Value value = module->globals.values[index];
+        if(IS_UNDEFINED(value)){
+            SYNC();
+            value = undefined_global(vm,module,index);
+            value_share(value);
+        }
+        PUSH(value);
+        NEXT();
+    }
+    CASE(OP_APPEND):{
+        Value b = PEEK(0), a = PEEK(1);
+        Value r;
+        if(IS_NUMBER(a) && IS_NUMBER(b)){
+            r = NUMBER_VAL(AS_NUMBER(a) + AS_NUMBER(b));
+        }else{
+            SYNC();
+            r = append(vm,a,b);
+        }
+        vm->stack_top -= 1;
+        vm->stack_top[-1] = r;
         NEXT();
     }
     CASE(OP_GET_SELF_FIELD): PUSH(AS_INSTANCE(slots[0])->fields[READ_BYTE()]); NEXT();

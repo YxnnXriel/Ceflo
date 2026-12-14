@@ -126,6 +126,12 @@
         OP_GET_SELF_FIELD,  // u8 i            [] -> [self.fields[i]]   dans une méthode : self est slots[0]
         OP_SET_SELF_FIELD,  // u8 i            [v] -> []           sans vérification : le compilateur s'en charge
 
+        // `s += e` : la cible est lue sans être partagée, et OP_APPEND agrandit
+        // sur place une chaîne unique (voir ObjString). Sinon c'est un OP_ADD.
+        OP_GET_LOCAL_OWN,   // u8 slot         [] -> [slots[slot]]
+        OP_GET_GLOBAL_OWN,  // u16 i           [] -> [globals[i]]
+        OP_APPEND,          //                 [a b] -> [a+b]
+
         OP_COUNT,
     }OpCode;
 

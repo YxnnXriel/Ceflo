@@ -1289,9 +1289,19 @@ static void compile_assignement(Compiler *c, ast_t *node){
         emit_u16(c,make_constant(c,constant_of(c,node->assignement_value),node),node);
         return;
     }
-    if(compound)
-        emit_get_name(c,&name,target);
-    compile_assigned_value(c,node);
+    if(compound && node->op == TOKEN_PLUS && (name.kind == NAME_LOCAL || name.kind == NAME_GLOBAL)){
+        // `s += e` : la variable peut garder sa chaîne et l'agrandir (OP_APPEND).
+        if(name.kind == NAME_LOCAL)
+            emit_op_u8(c,OP_GET_LOCAL_OWN,name.index,target);
+        else
+            emit_op_u16(c,OP_GET_GLOBAL_OWN,name.index,target);
+        compile_expr(c,node->assignement_value);
+        emit_op(c,OP_APPEND,node);
+    }else{
+        if(compound)
+            emit_get_name(c,&name,target);
+        compile_assigned_value(c,node);
+    }
     if(name.kind != NAME_GLOBAL)
         emit_check(c,CHECK_VARIABLE,name.type,name.name,target);
     emit_store_name(c,&name,target);

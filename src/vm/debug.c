@@ -82,6 +82,9 @@ static const char *opcode_names[OP_COUNT] = {
     [OP_EXPORT] = "EXPORT",
     [OP_SET_LOCAL_POP] = "SET_LOCAL_POP",
     [OP_ADD_LOCAL] = "ADD_LOCAL",
+    [OP_GET_LOCAL_OWN] = "GET_LOCAL_OWN",
+    [OP_GET_GLOBAL_OWN] = "GET_GLOBAL_OWN",
+    [OP_APPEND] = "APPEND",
     [OP_GET_SELF_FIELD] = "GET_SELF_FIELD",
     [OP_SET_SELF_FIELD] = "SET_SELF_FIELD",
 };
@@ -226,6 +229,7 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return constant_operand(chunk,op,offset);
 
         case OP_GET_GLOBAL:
+        case OP_GET_GLOBAL_OWN:
         case OP_SET_GLOBAL:
         case OP_DEFINE_GLOBAL:
         case OP_LIST:
@@ -233,6 +237,7 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return short_operand(chunk,op,offset);
 
         case OP_GET_LOCAL:
+        case OP_GET_LOCAL_OWN:
         case OP_SET_LOCAL:
         case OP_GET_UPVALUE:
         case OP_SET_UPVALUE:

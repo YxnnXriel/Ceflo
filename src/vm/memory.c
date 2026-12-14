@@ -59,7 +59,7 @@ Obj *vm_allocate_object(VM *vm, size_t size, ObjType type){
 // La taille passée à vm_allocate_object.
 static size_t object_size(Obj *object){
     switch(object->type){
-        case OBJ_STRING: return sizeof(ObjString) + (size_t)((ObjString*)object)->length + 1;
+        case OBJ_STRING: return sizeof(ObjString) + (size_t)((ObjString*)object)->capacity + 1;
         case OBJ_LIST: return sizeof(ObjList);
         case OBJ_MAP: return sizeof(ObjMap);
         case OBJ_FUNCTION: return sizeof(ObjFunction);

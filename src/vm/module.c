@@ -107,6 +107,7 @@ static bool is_exported(ObjModule *module, ObjString *name){
 // La globale `from->globals[index]` devient aussi une globale de `into`, avec son type et sa constance.
 static void copy_global(VM *vm, ObjModule *into, ObjModule *from, int index){
     int target = module_global_index(vm,into,from->names[index]);
+    value_share(from->globals.values[index]);
     into->globals.values[target] = from->globals.values[index];
     into->types[target] = from->types[index];
     into->is_const[target] = from->is_const[index];
@@ -128,7 +129,9 @@ void module_import_name(VM *vm, ObjModule *into, ObjModule *from, ObjString *nam
 }
 
 Value module_import_value(VM *vm, ObjModule *from, ObjString *name){
-    return from->globals.values[find_export(vm,from,name)];
+    Value value = from->globals.values[find_export(vm,from,name)];
+    value_share(value);
+    return value;
 }
 
 // Le `main` d'un module n'empêche pas le fichier qui l'importe d'avoir le sien.
