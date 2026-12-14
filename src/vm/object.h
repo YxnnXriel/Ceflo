@@ -108,11 +108,11 @@
     ObjString *string_copy(struct VM *vm, const char *chars, int length);
     ObjString *string_from(struct VM *vm, const char *chars);
     // Un texte construit pendant l'exécution (concaténation, format, input, split...) :
-    // interné s'il est court, sinon une nouvelle chaîne dont le hash attend d'être utile.
+    // jamais interné. Un texte court peut redonner une chaîne déjà faite (vm->string_cache).
     ObjString *string_new(struct VM *vm, const char *chars, int length);
     // Une chaîne neuve, non internée, de `length` octets que l'appelant remplit
     // (chars[length] vaut déjà '\0'). Pour construire un long texte sans copie :
-    // un texte court passe plutôt par string_new, qui l'interne.
+    // un texte court passe plutôt par string_new.
     ObjString *string_reserve(struct VM *vm, int length);
     // Comme string_reserve, avec de la place pour `capacity` octets de texte.
     ObjString *string_reserve_capacity(struct VM *vm, int length, int capacity);

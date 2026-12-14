@@ -1262,6 +1262,7 @@ void vm_init(VM *vm, int argc, char **argv){
     vm->disassemble = false;
 
     table_init(&vm->strings);
+    memset(vm->string_cache,0,sizeof(vm->string_cache));
     table_init(&vm->builtins);
     table_init(&vm->modules);
     table_init(&vm->native_modules);

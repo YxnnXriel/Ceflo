@@ -40,6 +40,10 @@
         ObjUpvalue *open_upvalues;  // les variables capturées encore sur la pile
 
         Table strings;              // toutes les chaînes internées (le GC les retire)
+        // Les derniers textes courts créés pendant l'exécution, rangés par hash :
+        // le même texte redonne la même chaîne, sans la table ni une allocation.
+        #define STRING_CACHE_SIZE 4096
+        ObjString *string_cache[STRING_CACHE_SIZE];
         Table builtins;             // println, print, input, argv... visibles partout
         Table modules;              // chemin -> ObjModule : un fichier ne s'exécute qu'une fois
         Table native_modules;       // `os`, `console` : nom -> ObjModule déjà rempli

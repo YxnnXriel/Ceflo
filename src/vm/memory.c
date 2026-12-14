@@ -353,6 +353,10 @@ void gc_collect(VM *vm){
         gc_blacken(vm,vm->gray_stack[vm->gray_count]);
     }
     gc_remove_white_strings(&vm->strings);
+    for(int i = 0; i < STRING_CACHE_SIZE; i++){
+        if(vm->string_cache[i] != NULL && !vm->string_cache[i]->obj.marked)
+            vm->string_cache[i] = NULL;
+    }
     gc_sweep(vm);
 
     vm->next_gc = vm->bytes_allocated * GC_GROW_FACTOR;
