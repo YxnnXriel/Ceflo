@@ -35,7 +35,10 @@ instruction    = definition_var
                | "break"
                | "continue"
                | import
+               | import_module
                | export
+               | essai
+               | lancer
                | affectation ;
 
 affectation    = expression [ op_affectation expression ] ;
@@ -46,8 +49,8 @@ op_affectation = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 definition_var = ( "var" | "const" ) une_var { "," une_var } ;
 une_var        = ID [ "::" ID ] [ "=" expression ] ;
 
-definition_func = "func" ID parametres [ type_retour ] bloc ;
-lfunc           = "lfunc" parametres [ type_retour ] bloc ;
+definition_func = [ "async" ] "func" ID parametres [ type_retour ] bloc ;
+lfunc           = [ "async" ] "lfunc" parametres [ type_retour ] bloc ;
 
 parametres     = "(" [ liste_param ] ")"
                | "->" liste_param
@@ -73,10 +76,13 @@ pour           = "for" [ definition_var | affectation ] ";"
                | "for" "var" une_var_in [ "," une_var_in ] "in" expression bloc ;
 une_var_in     = ID [ "::" ID ] ;
 retour         = "return" [ expression ] ;
+essai          = "try" bloc [ "catch" ( [ ID ] | "(" ID ")" ) bloc ] [ "finally" bloc ] ;
+lancer         = "throw" expression ;
 
 (* ------------------------- modules ---------------------- *)
 
 import         = "from" [ "@" ] chemin "import" ( "*" | ID | liste_noms ) ;
+import_module  = "import" chemin [ "as" ID ] ;
 chemin         = CHAINE | ID { "." ID } ;
 export         = "export" "::" liste_noms ;
 liste_noms     = "[" [ ID { "," ID } ] "]" ;
@@ -91,8 +97,8 @@ egalite        = comparaison { ( "==" | "!=" ) comparaison } ;
 comparaison    = somme { ( "<" | "<=" | ">" | ">=" ) somme } ;
 somme          = terme { ( "+" | "-" ) terme } ;
 terme          = facteur { ( "*" | "/" | "%" ) facteur } ;
-facteur        = ( "-" | "!" ) facteur | suffixe ;
-suffixe        = primaire { "." ID | "[" expression "]" | arguments } ;
+facteur        = ( "-" | "!" | "await" ) facteur | suffixe ;
+suffixe        = primaire { "." ( ID | MOT_RESERVE ) | "[" expression "]" | arguments } ;
 arguments      = "(" [ expression { "," expression } ] ")" ;
 
 primaire       = NOMBRE | CHAINE | CARACTERE
@@ -122,7 +128,7 @@ CARACTERE  = "'" ( caractère | échappement ) "'" ;
 échappement = "\n" | "\t" | "\r" | "\a" | "\b" | "\0" | "\\" | '\"' | "\'" ;
 ```
 
-- **Mots réservés :** `for in while if else match case var const func lfunc return import from export struct enum true false none or and new continue break`
+- **Mots réservés :** `for in while if else match case var const func lfunc return import from export struct enum true false none or and new continue break async await try catch finally throw`
 - **Commentaires :** `// jusqu'à la fin de la ligne` et `/* sur plusieurs lignes */`
 - **Script :** une première ligne `#!...` est ignorée.
 
@@ -136,6 +142,8 @@ CARACTERE  = "'" ( caractère | échappement ) "'" ;
 **Vérifications du parser :**
 
 - `return` s'utilise seulement dans une fonction.
+- `try` a un `catch`, un `finally`, ou les deux.
+- `throw` et `import ... as` : la suite doit commencer sur la même ligne.
 - `break` et `continue` s'utilisent seulement dans une boucle de la même fonction.
 - `export` s'utilise seulement hors d'un bloc.
 - `const` doit recevoir une valeur.
@@ -192,7 +200,7 @@ t["nouvelle"] = true
 ```
 
 - **Clés :** une clé est une chaîne, un nombre ou un élément d'énumération. `1` et `"1"` sont deux clés différentes, et `Couleur.ROUGE` n'est ni l'une ni l'autre. Un `char` compte comme une chaîne d'un seul octet, ce qui donne `t[mot[i]]`. Un autre type est une erreur.
-- **Mots réservés :** une clé comme `if` ou `new` s'écrit entre guillemets, et se lit avec `t["if"]`.
+- **Mots réservés :** une clé comme `if` ou `new` s'écrit entre guillemets. Elle se lit avec `t["if"]` ou `t.if` : après un `.`, un mot réservé est un nom comme un autre.
 - **Fonctions :** dans `t.f()`, si la clé `f` contient une fonction, elle est appelée. Sinon `f` est une méthode de map. Une clé `keys` qui contient un nombre ne cache donc pas `t.keys()`.
 
 ### Parcourir avec `for ... in`
@@ -401,7 +409,7 @@ for var nom in dossier(".") {
 println(commande("date").sortie)
 ```
 
-CeFlo n'a pas d'exceptions : ce qui échoue, comme un fichier absent, retourne `none` ou `false`, et le script décide quoi faire. Seule une mauvaise utilisation, comme `lire(3)`, arrête le programme.
+Ce qui échoue, comme un fichier absent, retourne `none` ou `false`, et le script décide quoi faire. Seule une mauvaise utilisation, comme `lire(3)`, lance une erreur.
 
 | Fonction | Rôle | Si ça échoue |
 | --- | --- | --- |

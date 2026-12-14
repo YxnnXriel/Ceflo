@@ -74,5 +74,31 @@ try { await http.fetch("ftp://exemple.com/") } catch e { println(e.message) }
 println(http.encode("a b/é"), " ", http.decode("a%20b%2F%C3%A9"), " ", http.parse_query("?a=1&b=x+y"))
 println(http.file("absent.txt").status, " ", http.file("module_http.cf").headers["Content-Type"])
 
+// Les middlewares passent avant les routes, et peuvent répondre à leur place
+var app2 = http.router()
+var journal = []
+app2.use(lfunc(req) { journal.append(req.method + " " + req.path) })
+app2.use(async lfunc(req) {
+    await sleep(1)
+    if req.headers.authorization != "secret" { return { status: 401, body: "refusé" } }
+})
+app2.get("/prive", lfunc(req) { return "bienvenue" })
+// Les fichiers d'un dossier, sans jamais en sortir
+app2.get("/statique/*", http.static("modules"))
+var serveur2 = http.serve({ port: 0, host: "127.0.0.1" }, app2)
+var base2 = "http://127.0.0.1:" + serveur2.port
+montre(await http.fetch(base2 + "/prive"))
+var avec = { headers: { Authorization: "secret" } }
+montre(await http.fetch(base2 + "/prive", avec))
+r = await http.fetch(base2 + "/statique/outils.cf", avec)
+println(r.status, " ", r.headers["content-type"], " ", r.body.lines()[0])
+println((await http.fetch(base2 + "/statique/geometrie/formes.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/../async.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/%2e%2e/async.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/absent.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/geometrie", avec)).status)
+println(journal)
+serveur2.close()
+
 serveur.close()
 println("fin")

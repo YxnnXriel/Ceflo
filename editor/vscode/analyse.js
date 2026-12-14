@@ -130,6 +130,7 @@ const STANDARD_MODULES = {
             func changer_dossier(chemin::str) : bool { }
             func env(nom::str) { return "" }
             func commande(texte::str) { return { code: 0, sortie: "" } }
+            func commande_async(texte::str) { return none }
             func lancer(texte::str) : number { }
         `,
         variadic: { chemin: ["a", "b..."] },
@@ -151,6 +152,7 @@ const STANDARD_MODULES = {
             changer_dossier: "Change le dossier de travail. Retourne `false` en cas d'échec.",
             env: "La valeur de la variable d'environnement, ou `none`.",
             commande: "Lance la commande dans le shell, et retourne `{ code, sortie }`, ou `none`.",
+            commande_async: "Comme `commande`, sans bloquer les autres fibres : une promesse de `{ code, sortie }`.",
             lancer: "Lance la commande dans le shell : elle affiche son texte. Retourne son code de sortie.",
         },
     },
@@ -175,6 +177,7 @@ const STANDARD_MODULES = {
             func html(texte::str, status) : map { }
             func redirect(url::str, status) : map { }
             func file(chemin::str) : map { }
+            func static(dossier::str) { return none }
             func encode(texte::str) : str { }
             func decode(texte::str) : str { }
             func parse_query(texte::str) : map { }
@@ -182,12 +185,13 @@ const STANDARD_MODULES = {
         docs: {
             serve: "Écoute sur un port : `serve(8080, gestionnaire)` ou `serve({ port, host }, routeur)`. Le gestionnaire reçoit la requête et retourne la réponse.",
             fetch: "Une promesse de la réponse `{ status, ok, headers, body, json() }`. Options : `{ method, headers, body, timeout }`.",
-            router: "Un routeur : `app.get(\"/users/:id\", f)`, `post`, `put`, `patch`, `delete`, `all`, `fallback`.",
+            router: "Un routeur : `app.get(\"/users/:id\", f)`, `post`, `put`, `patch`, `delete`, `all`, `use`, `fallback`.",
             json: "Une réponse JSON : `json(valeur, 201)`.",
             text: "Une réponse en texte brut.",
             html: "Une réponse HTML.",
             redirect: "Une redirection : `redirect(\"/ailleurs\")`.",
             file: "Le fichier avec son Content-Type, ou une réponse 404.",
+            static: "Un gestionnaire qui sert les fichiers d'un dossier : `app.get(\"/public/*\", http.static(\"public\"))`.",
             encode: "Encode un texte pour une adresse : `a b` donne `a%20b`.",
             decode: "Décode un texte d'adresse.",
             parse_query: "`\"a=1&b=2\"` donne `{ a: \"1\", b: \"2\" }`.",

@@ -11,11 +11,15 @@
 
 #include "include/os.h"
 #include "include/error.h"
+#include "include/async.h"
+
+#include <fcntl.h>
+#include <poll.h>
 
 /*
-    CeFlo n'a pas d'exceptions. Un fichier absent n'est donc pas une erreur qui arrête
-    le script : la fonction retourne `none` ou `false`, et le script décide quoi faire.
-    Seule une mauvaise utilisation, comme lire(3), arrête le programme.
+    Un fichier absent n'est pas une erreur : la fonction retourne `none` ou `false`,
+    et le script décide quoi faire. Seule une mauvaise utilisation, comme lire(3),
+    lance une erreur.
 */
 
 // Un chemin passe au système comme une chaîne C : elle ne doit pas contenir de `\0`.
@@ -331,6 +335,60 @@ static value_t *os_commande(visitor_t *visitor, ast_t *node, value_t **args, int
     return result;
 }
 
+// Le travail de commande_async, dans sa fibre : la sortie est lue sans bloquer la boucle.
+static value_t *os_commande_run(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)argc;
+    const char *command = AS_STRING(args[0])->str;
+
+    fflush(stdout);
+    FILE *pipe = popen(command,"r");
+    if(pipe == NULL)
+        return makeNone();
+
+    int fd = fileno(pipe);
+    fcntl(fd,F_SETFL,fcntl(fd,F_GETFL,0) | O_NONBLOCK);
+
+    buffer_t buffer;
+    newBuffer(&buffer);
+    char chunk[8192];
+    bool done = true;
+    while(true){
+        ssize_t count = read(fd,chunk,sizeof(chunk));
+        if(count > 0){
+            if(buffer.size + (size_t)count > INT_MAX){
+                done = false;
+                break;
+            }
+            Buffer_Append(&buffer,chunk,(size_t)count);
+        }else if(count == 0){
+            break;
+        }else if(errno == EAGAIN || errno == EWOULDBLOCK){
+            async_wait_fd(visitor,node,fd,POLLIN,-1);
+        }else if(errno != EINTR){
+            done = false;
+            break;
+        }
+    }
+
+    int code = os_exit_code(pclose(pipe));
+    value_t *result = makeNone();
+    if(done){
+        result = makeMap();
+        Value_map_set_name(result,"code",makeNumber(code));
+        Value_map_set_name(result,"sortie",makeStringLenght(buffer.data,(int)buffer.size));
+    }
+    Buffer_Free(&buffer);
+    return result;
+}
+
+// commande_async("ls") : une promesse de { code, sortie }. Les autres fibres avancent pendant ce temps.
+static value_t *os_commande_async(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"commande_async",argc,1);
+    os_text(node,"commande_async",args[0]);
+    return async_spawn(makeBuiltin("commande_async",&os_commande_run),args,argc);
+}
+
 // lancer("make") : la commande affiche directement son texte, et on reçoit son code de sortie.
 static value_t *os_lancer(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
@@ -363,6 +421,7 @@ static const os_function Os_List[] = {
     {"changer_dossier",&os_changer_dossier},
     {"env",&os_env},
     {"commande",&os_commande},
+    {"commande_async",&os_commande_async},
     {"lancer",&os_lancer},
     {NULL,NULL}
 };
