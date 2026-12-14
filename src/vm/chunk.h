@@ -132,6 +132,19 @@
         OP_GET_GLOBAL_OWN,  // u16 i           [] -> [globals[i]]
         OP_APPEND,          //                 [a b] -> [a+b]
 
+        // ======== superinstructions ========
+        // Les suites les plus fréquentes, en une seule instruction.
+        OP_GET_LOCAL2,      // u8 a, u8 b      [] -> [slots[a] slots[b]]
+        OP_GET_LOCAL_CONSTANT,  // u8 slot, u16 k   [] -> [slots[slot] constants[k]]
+        OP_SET_GLOBAL_POP,  // u16 i           [a] -> []           OP_SET_GLOBAL puis OP_POP
+        // Une comparaison suivie de OP_JUMP_IF_FALSE : ip += d si elle est fausse.
+        OP_LESS_JUMP,       // u16 d           [a b] -> []
+        OP_LESS_EQUAL_JUMP,
+        OP_GREATER_JUMP,
+        OP_GREATER_EQUAL_JUMP,
+        OP_EQUAL_JUMP,
+        OP_NOT_EQUAL_JUMP,
+
         OP_COUNT,
     }OpCode;
 

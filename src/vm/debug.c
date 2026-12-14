@@ -85,6 +85,15 @@ static const char *opcode_names[OP_COUNT] = {
     [OP_GET_LOCAL_OWN] = "GET_LOCAL_OWN",
     [OP_GET_GLOBAL_OWN] = "GET_GLOBAL_OWN",
     [OP_APPEND] = "APPEND",
+    [OP_GET_LOCAL2] = "GET_LOCAL2",
+    [OP_GET_LOCAL_CONSTANT] = "GET_LOCAL_CONSTANT",
+    [OP_SET_GLOBAL_POP] = "SET_GLOBAL_POP",
+    [OP_LESS_JUMP] = "LESS_JUMP",
+    [OP_LESS_EQUAL_JUMP] = "LESS_EQUAL_JUMP",
+    [OP_GREATER_JUMP] = "GREATER_JUMP",
+    [OP_GREATER_EQUAL_JUMP] = "GREATER_EQUAL_JUMP",
+    [OP_EQUAL_JUMP] = "EQUAL_JUMP",
+    [OP_NOT_EQUAL_JUMP] = "NOT_EQUAL_JUMP",
     [OP_GET_SELF_FIELD] = "GET_SELF_FIELD",
     [OP_SET_SELF_FIELD] = "SET_SELF_FIELD",
 };
@@ -230,6 +239,7 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
 
         case OP_GET_GLOBAL:
         case OP_GET_GLOBAL_OWN:
+        case OP_SET_GLOBAL_POP:
         case OP_SET_GLOBAL:
         case OP_DEFINE_GLOBAL:
         case OP_LIST:
@@ -251,6 +261,12 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
 
         case OP_JUMP:
         case OP_JUMP_IF_FALSE:
+        case OP_LESS_JUMP:
+        case OP_LESS_EQUAL_JUMP:
+        case OP_GREATER_JUMP:
+        case OP_GREATER_EQUAL_JUMP:
+        case OP_EQUAL_JUMP:
+        case OP_NOT_EQUAL_JUMP:
         case OP_SET_INDEX:
             return jump_operand(chunk,op,1,offset);
         case OP_LOOP:
@@ -272,6 +288,11 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return offset + 4;
         }
 
+        case OP_GET_LOCAL2:
+            printf("%-18s %4d %4d\n",opcode_name(op),chunk->code[offset + 1],chunk->code[offset + 2]);
+            return offset + 3;
+
+        case OP_GET_LOCAL_CONSTANT:
         case OP_ADD_LOCAL:{
             int k = read_u16(chunk,offset + 2);
             printf("%-18s %4d %4d  ",opcode_name(op),chunk->code[offset + 1],k);

@@ -754,6 +754,9 @@ static Value vm_run(VM *vm, int base){
             LABEL(OP_EXPORT),
             LABEL(OP_SET_LOCAL_POP), LABEL(OP_ADD_LOCAL), LABEL(OP_GET_SELF_FIELD), LABEL(OP_SET_SELF_FIELD),
             LABEL(OP_GET_LOCAL_OWN), LABEL(OP_GET_GLOBAL_OWN), LABEL(OP_APPEND),
+            LABEL(OP_GET_LOCAL2), LABEL(OP_GET_LOCAL_CONSTANT), LABEL(OP_SET_GLOBAL_POP),
+            LABEL(OP_LESS_JUMP), LABEL(OP_LESS_EQUAL_JUMP), LABEL(OP_GREATER_JUMP),
+            LABEL(OP_GREATER_EQUAL_JUMP), LABEL(OP_EQUAL_JUMP), LABEL(OP_NOT_EQUAL_JUMP),
         };
         #define CASE(op) L_##op
         #define NEXT() goto *labels[READ_BYTE()]
@@ -1199,6 +1202,68 @@ static Value vm_run(VM *vm, int base){
         PUSH(value);
         NEXT();
     }
+    // ======== superinstructions ========
+
+    CASE(OP_GET_LOCAL2):{
+        Value a = slots[READ_BYTE()];
+        Value b = slots[READ_BYTE()];
+        value_share(a);
+        value_share(b);
+        vm->stack_top[0] = a;
+        vm->stack_top[1] = b;
+        vm->stack_top += 2;
+        NEXT();
+    }
+    CASE(OP_GET_LOCAL_CONSTANT):{
+        Value a = slots[READ_BYTE()];
+        value_share(a);
+        vm->stack_top[0] = a;
+        vm->stack_top[1] = READ_CONSTANT();
+        vm->stack_top += 2;
+        NEXT();
+    }
+    CASE(OP_SET_GLOBAL_POP):{
+        int index = READ_SHORT();
+        SYNC();
+        set_global(vm,module,index,PEEK(0));
+        vm->stack_top--;
+        NEXT();
+    }
+
+    // La comparaison, puis le saut si elle est fausse. Le cas lent garde a et b
+    // sur la pile pendant vm_binary (un __str__ peut tourner).
+    #define COMPARE_JUMP(op,test) do{                                   \
+        int distance = READ_SHORT();                                    \
+        Value b = PEEK(0), a = PEEK(1);                                 \
+        bool truth;                                                     \
+        if(IS_NUMBER(a) && IS_NUMBER(b)){                               \
+            truth = (test);                                             \
+        }else{                                                          \
+            SYNC();                                                     \
+            Value r = vm_binary(vm,op,a,b);                             \
+            truth = IS_BOOL(r) ? AS_BOOL(r) : value_is_true(r);         \
+        }                                                               \
+        vm->stack_top -= 2;                                             \
+        if(!truth)                                                      \
+            ip += distance;                                             \
+    }while(0)
+
+    CASE(OP_LESS_JUMP): COMPARE_JUMP(OP_LESS,NUM_A < NUM_B); NEXT();
+    CASE(OP_LESS_EQUAL_JUMP): COMPARE_JUMP(OP_LESS_EQUAL,NUM_A <= NUM_B); NEXT();
+    CASE(OP_GREATER_JUMP): COMPARE_JUMP(OP_GREATER,NUM_A > NUM_B); NEXT();
+    CASE(OP_GREATER_EQUAL_JUMP): COMPARE_JUMP(OP_GREATER_EQUAL,NUM_A >= NUM_B); NEXT();
+    CASE(OP_EQUAL_JUMP):
+    CASE(OP_NOT_EQUAL_JUMP):{
+        bool want_equal = ip[-1] == OP_EQUAL_JUMP;
+        int distance = READ_SHORT();
+        Value b = PEEK(0), a = PEEK(1);
+        bool equal = IS_NUMBER(a) && IS_NUMBER(b) ? NUM_A == NUM_B : value_equals(a,b);
+        vm->stack_top -= 2;
+        if(equal != want_equal)
+            ip += distance;
+        NEXT();
+    }
+
     CASE(OP_APPEND):{
         Value b = PEEK(0), a = PEEK(1);
         Value r;
