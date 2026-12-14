@@ -1,0 +1,2 @@
+// attendu: erreur: `await` attend une promesse que plus rien ne peut régler
+await new Promise(lfunc(resolve, reject) { })

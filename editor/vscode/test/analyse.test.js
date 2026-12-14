@@ -289,7 +289,9 @@ test("les listes de l'éditeur suivent l'interpréteur", { skip: !fs.existsSync(
     for (const [kind, name] of [["list", "Method_List"], ["map", "Method_Map"], ["str", "Method_Str"], ["enum", "Method_Enum"]])
         assert.deepStrictEqual(Object.keys(METHODS[kind]).sort(), table(methods, name), kind);
 
-    assert.deepStrictEqual(Object.keys(BUILTINS).sort(), table(src("vm/natives/core.c"), "Core_List"));
+    // Les fonctions fournies : celles de la VM, et celles de l'asynchrone (sleep, setTimeout...).
+    const builtins = [...table(src("vm/natives/core.c"), "Core_List"), ...table(src("vm/natives/async.c"), "Async_List")].sort();
+    assert.deepStrictEqual(Object.keys(BUILTINS).sort(), builtins);
 
     const lexer = src("lexer.c");
     const words = lexer.slice(lexer.indexOf("keywords[]"), lexer.indexOf("};", lexer.indexOf("keywords[]")));

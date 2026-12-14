@@ -1,0 +1,105 @@
+// try / catch / finally / throw
+
+// Une erreur du programme devient un map
+try {
+    var l = [1, 2]
+    println(l[5])
+} catch e {
+    println(e.message, " | ", e.fichier, ":", e.ligne, ":", e.colonne)
+}
+
+// throw lance n'importe quelle valeur
+try { throw "boum" } catch e { println("texte : ", e) }
+try { throw 42 } catch e { println("nombre : ", e + 1) }
+try { throw { message: "perso", code: 7 } } catch e { println(e.message, " ", e.code) }
+
+// catch sans nom, et avec des parenthèses
+try { throw 1 } catch { println("rattrapé sans nom") }
+try { throw 2 } catch (e) { println("avec parenthèses : ", e) }
+
+// finally passe toujours
+func essai(n) {
+    try {
+        if n == 0 { throw "zéro" }
+        return 10 / n
+    } catch e {
+        return "erreur : " + e
+    } finally {
+        println("finally ", n)
+    }
+}
+println(essai(2))
+println(essai(0))
+
+// Sans catch, l'erreur repart après le finally
+try {
+    try { throw "intérieur" } finally { println("nettoyage") }
+} catch e {
+    println("extérieur : ", e)
+}
+
+// Une erreur dans le catch repart aussi, après le finally
+try {
+    try { throw 1 } catch e { throw e + 1 } finally { println("finally après catch") }
+} catch e {
+    println("relancée : ", e)
+}
+
+// Un return dans finally gagne
+func gagne() {
+    try { return "try" } finally { return "finally" }
+}
+println(gagne())
+
+// break et continue traversent try
+for var i = 0; i < 5; i += 1 {
+    try {
+        if i == 1 { continue }
+        if i == 3 { break }
+        println("tour ", i)
+    } finally {
+        println("finally du tour ", i)
+    }
+}
+
+// L'erreur traverse les appels de fonctions et les portées
+func profond(n) {
+    if n == 0 { var x = {}; return x.a.b }
+    return profond(n - 1)
+}
+try { profond(20) } catch e { println(e.message) }
+
+// Après une erreur, la portée et les variables sont intactes
+var compte = 0
+for var i = 0; i < 3; i += 1 {
+    try {
+        compte += 1
+        throw i
+    } catch e {
+        compte += 10
+    }
+}
+println("compte : ", compte)
+
+// Les erreurs de types et de conversions se rattrapent
+var n::int = 1
+var textes = { a: "texte" }
+try { n = textes.a } catch e { println(e.message) }
+try { @int([1]) } catch e { println(e.message) }
+try { 1 + {} } catch e { println(e.message) }
+
+// Une erreur dans __str__ pendant un affichage
+struct Casse {
+    func __str__() { throw "pas affichable" }
+}
+var liste = [1, new Casse()]
+try { println(liste) } catch e { println("affichage : ", e) }
+println([liste[0]])
+
+
+// Un try dans une boucle longue ne fuit pas
+var total = 0
+for var i = 0; i < 100000; i += 1 {
+    try { if i % 2 == 0 { throw i } } catch e { total += 1 }
+}
+println(total)

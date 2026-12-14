@@ -35,7 +35,8 @@
 #include "include/typer.h"
 #include "include/bulletin.h"
 #include "include/os.h"
-#include "include/console.h"
+#include "include/async.h"
+#include "include/modules.h"
 
 
 
@@ -293,6 +294,14 @@ static value_t *visitor_visit_object_access(visitor_t *visitor, ast_t *node){
     if(object->type == ENUM || object->type == ENUM_VALUE)
         return visitor_enum_access(node,object);
 
+    if(object->type == NATIVE){
+        const native_class_t *klass = object->as.nativeValue.klass;
+        value_t *value = klass->get != NULL ? klass->get(object,node->variable_name) : NULL;
+        if(value == NULL)
+            visitor_error(node,"`%s` n'a pas d'attribut `%s`",klass->name,node->variable_name);
+        return value;
+    }
+
     return visitor_get_attribute(node,object)->value;
 }
 
@@ -309,7 +318,7 @@ static value_t *visitor_visit_function_definition(visitor_t *visitor, ast_t *nod
     return NULL;
 }
 
-static value_t *visitor_call_function(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc){
+value_t *visitor_call_body(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc){
     ast_t *definition = function->as.functionValue.definition;
     ast_t *where = node != NULL ? node : definition;
 
@@ -357,11 +366,17 @@ static value_t *visitor_call_function(visitor_t *visitor, ast_t *node, value_t *
 }
 
 value_t *visitor_call(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc){
-    if(function->type == FUNCTION)
-        return visitor_call_function(visitor,node,function,args,argc);
+    if(function->type == FUNCTION){
+        // Une fonction async tourne dans sa fibre : l'appelant reçoit sa promesse.
+        if(function->as.functionValue.definition->is_async)
+            return async_call(visitor,node,function,args,argc);
+        return visitor_call_body(visitor,node,function,args,argc);
+    }
 
-    if(function->type == BUILTIN)
+    if(function->type == BUILTIN){
+        visitor->bound = function->as.builtinValue.bound;
         return function->as.builtinValue.function(visitor,node,args,argc);
+    }
 
     visitor_error(node,"%s n'est pas une fonction",Value_type_name(function));
 }
@@ -415,6 +430,13 @@ static value_t *visitor_visit_function_call(visitor_t *visitor, ast_t *node){
 
 static value_t *visitor_visit_new(visitor_t *visitor, ast_t *node){
     hash_t *item = scope_lookup(visitor->scope,node->function_call_name);
+
+    // new Promise(lfunc(resolve, reject) { })
+    if(item != NULL && item->value == async_promise_global()){
+        VISIT_ARGS(visitor,node,args);
+        return async_promise_construct(visitor,node,args,args_count);
+    }
+
     if(item != NULL && ((value_t*)item->value)->type == ENUM)
         visitor_error(node,"`%s` est une énumération : ses valeurs existent déjà",node->function_call_name);
     if(item == NULL || ((value_t*)item->value)->type != STRUCT)
@@ -669,6 +691,88 @@ static value_t *visitor_visit_return(visitor_t *visitor, ast_t *node){
 }
 
 
+//                          ===================================== $ERREURS ==============================================
+
+
+/**
+ * @brief exécute un bloc. Retourne false si une erreur l'a interrompu : elle est dans *error.
+ *        La portée et les temporaires reviennent à leur état d'avant le bloc.
+ */
+static bool visitor_protected_visit(visitor_t *visitor, ast_t *body, value_t **error){
+    scope_t *scope = visitor->scope;
+    size_t mark = gc_temp_mark();
+
+    try_frame_t frame;
+    error_try_push(&frame);
+    if(setjmp(frame.jump) == 0){
+        visitor_visit(visitor,body);
+        error_try_pop(&frame);
+        return true;
+    }
+
+    visitor->scope = scope;
+    gc_temp_reset(mark);
+    gc_temp_push(frame.error);
+    visitor->signal = SIGNAL_NONE;
+    visitor->return_value = NULL;
+    *error = frame.error;
+    return false;
+}
+
+// Le bloc `finally` passe toujours. S'il fait lui-même `return` ou `break`, c'est lui qui gagne.
+static bool visitor_visit_finally(visitor_t *visitor, ast_t *node){
+    visitor_signal signal = visitor->signal;
+    value_t *return_value = visitor->return_value;
+    visitor->signal = SIGNAL_NONE;
+    visitor->return_value = NULL;
+
+    visitor_visit(visitor,node->else_body);
+    if(visitor->signal != SIGNAL_NONE)
+        return false;
+
+    visitor->signal = signal;
+    visitor->return_value = return_value;
+    return true;
+}
+
+/**
+ * @brief try { } catch e { } finally { }
+ *        Une erreur du bloc try arrive dans `e`. Sans catch, elle repart après le finally.
+ */
+static value_t *visitor_visit_try(visitor_t *visitor, ast_t *node){
+    value_t *error = NULL;
+    bool ok = visitor_protected_visit(visitor,node->if_body,&error);
+
+    if(!ok && node->if_other != NULL){
+        scope_t *outer = visitor->scope;
+        visitor->scope = newScope(outer);
+        if(node->variable_name != NULL)
+            scope_define(visitor->scope,node->variable_name,error);
+
+        if(node->else_body == NULL){
+            visitor_visit(visitor,node->if_other);
+            visitor->scope = outer;
+            return NULL;
+        }
+
+        error = NULL;
+        ok = visitor_protected_visit(visitor,node->if_other,&error);
+        visitor->scope = outer;
+    }
+
+    if(node->else_body != NULL && !visitor_visit_finally(visitor,node))
+        return NULL;
+
+    if(!ok)
+        error_throw(visitor,node,error);
+    return NULL;
+}
+
+static value_t *visitor_visit_throw(visitor_t *visitor, ast_t *node){
+    error_throw(visitor,node,visitor_visit(visitor,node->return_expr));
+}
+
+
 //                          ===================================== $MODIFIER ==============================================
 
 
@@ -881,6 +985,18 @@ static void visitor_import_all(visitor_t *visitor, scope_t *module){
     }
 }
 
+// import os : un map avec les noms publics du module, tels qu'ils sont à cet instant
+static void visitor_import_namespace(visitor_t *visitor, ast_t *node, scope_t *module){
+    value_t *namespace = makeMap();
+    for(int i = 0; i < TAB_SIZE; i++){
+        for(hash_t *item = module->variables.TabHash[i]; item != NULL; item = item->next){
+            if(visitor_is_exported(module,item->key) && strcmp(item->key,"main") != 0)
+                Value_map_set_name(namespace,item->key,item->value);
+        }
+    }
+    scope_define(visitor->scope,node->variable_definition_name,namespace);
+}
+
 static void visitor_import_names(visitor_t *visitor, ast_t *node, scope_t *module){
     for(int i = 0; i < node->list_compound->Size; i++){
         ast_t *name = List_Get(node->list_compound,i);
@@ -939,25 +1055,14 @@ static void visitor_import_dll(visitor_t *visitor, ast_t *node){
 
 // `from os import ...` sans fichier os.cf : le module compilé dans l'interpréteur.
 static scope_t *visitor_standard_module(visitor_t *visitor, const char *path){
-
-    void (*define_all)(scope_t *) = NULL;
-    const char *key = NULL; // Hash_Set garde ce pointeur : pas `path`, qui sera libéré.
-
-    if(strcmp(path,"os.cf") == 0){
-        define_all = os_define_all;
-        key = "os.cf";
-    }
-    else if(strcmp(path, "console.cf") == 0){
-        define_all = console_define_all;
-        key = "console.cf";
-    }else{
+    const standard_module_t *standard = modules_find(path);
+    if(standard == NULL)
         return NULL;
-    }
 
     scope_t *scope = newScope(visitor->builtins);
     gc_root(scope);
-    define_all(scope);
-    Hash_Set(&modules, key, scope);
+    standard->define(visitor,scope);
+    Hash_Set(&modules,standard->path,scope);
     return scope;
 }
 
@@ -987,7 +1092,9 @@ static value_t *visitor_visit_include(visitor_t *visitor, ast_t *node){
     }
     free(path);
 
-    if(node->is_import_all)
+    if(node->is_namespace)
+        visitor_import_namespace(visitor,node,module);
+    else if(node->is_import_all)
         visitor_import_all(visitor,module);
     else
         visitor_import_names(visitor,node,module);
@@ -1058,6 +1165,9 @@ static value_t *visitor_dispatch(visitor_t *visitor, ast_t *node){
         case AST_FOR_IN: return visitor_visit_for_in(visitor,node);
         case AST_INCLUDE: return visitor_visit_include(visitor,node);
         case AST_EXPORT: return visitor_visit_export(visitor,node);
+        case AST_TRY: return visitor_visit_try(visitor,node);
+        case AST_THROW: return visitor_visit_throw(visitor,node);
+        case AST_AWAIT: return async_await(visitor,node,visitor_visit(visitor,node->right));
     }
 
     visitor_error(node,"noeud inconnu");
@@ -1104,6 +1214,9 @@ static int visitor_run_main(visitor_t *visitor, scope_t *scope){
     value_t *arguments = scope_get(visitor->builtins,"argv")->value;
     value_t *result = visitor_call(visitor,definition,function,&arguments,argc);
 
+    // async func main() : son code de sortie arrive avec sa promesse.
+    result = async_await(visitor,definition,result);
+
     if(result->type == NONE)
         return 0;
     if(!typer_has_type(visitor,definition,result,"int"))
@@ -1118,6 +1231,7 @@ int visitor_run_file(visitor_t *visitor, int argc, char **argv){
     visitor->builtins = newScope(NULL);
     gc_root(visitor->builtins);
     bulletin_define_all(visitor->builtins,argc,argv);
+    async_define_all(visitor->builtins);
 
     lexer_t lexer;
     if(!newLexer(&lexer,argv[0])){
@@ -1125,7 +1239,11 @@ int visitor_run_file(visitor_t *visitor, int argc, char **argv){
         exit(1);
     }
 
-    return visitor_run_main(visitor,visitor_run_source(visitor,&lexer));
+    int code = visitor_run_main(visitor,visitor_run_source(visitor,&lexer));
+
+    // Le programme continue tant que des minuteries, des fibres ou un serveur attendent.
+    async_run();
+    return code;
 }
 
 void visitor_free(void){

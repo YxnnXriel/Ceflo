@@ -1,0 +1,2 @@
+// attendu: erreur de syntaxe: `func` attendu
+async var x = 1

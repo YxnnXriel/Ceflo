@@ -19,13 +19,16 @@
 #include "include/visitor.h"
 #include "include/bulletin.h"
 #include "include/error.h"
+#include "include/async.h"
 
 // Appelée à chaque sortie du programme, même après une erreur.
 static void ceflo_clean(void){
     fflush(stdout);
     visitor_free();
     bulletin_free();
+    async_free();
     gc_free_all();
+    Value_printing_free();
     Hash_Free_Pool();
     clearAst();
     error_free_sources();

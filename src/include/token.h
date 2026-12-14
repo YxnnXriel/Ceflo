@@ -40,6 +40,12 @@
     TOKEN(TOKEN_NEW, "new")                  \
     TOKEN(TOKEN_CONTINUE, "continue")        \
     TOKEN(TOKEN_BREAK, "break")              \
+    TOKEN(TOKEN_ASYNC, "async")              \
+    TOKEN(TOKEN_AWAIT, "await")              \
+    TOKEN(TOKEN_TRY, "try")                  \
+    TOKEN(TOKEN_CATCH, "catch")              \
+    TOKEN(TOKEN_FINALLY, "finally")          \
+    TOKEN(TOKEN_THROW, "throw")              \
     TOKEN(TOKEN_AT_SIGN, "@")                \
     TOKEN(TOKEN_NOT, "!")                    \
     TOKEN(TOKEN_DIF, "!=")                   \
@@ -90,6 +96,8 @@ typedef struct{
 }token_t;
 
 const char *token_to_string(TokenEnum type);
+// Un mot réservé : `for`, `if`, `catch`... Après un `.`, il redevient un simple nom.
+bool token_is_keyword(TokenEnum type);
 bool token_owns_value(TokenEnum type);
 void freeToken(token_t *token);
 

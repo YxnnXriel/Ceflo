@@ -1,0 +1,2 @@
+// attendu: erreur: `Promise` attend une fonction, pas number
+new Promise(3)

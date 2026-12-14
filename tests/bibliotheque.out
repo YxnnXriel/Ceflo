@@ -1,0 +1,36 @@
+[ 10 , 6 , 16 , 2 ][ 0 , 1 , 2 , 3 ]
+17 117
+5 2 none
+truetruetrue3-1
+[ 1 , 3 , 5 , 8 ] [ 5 , 3 , 8 , 1 ] [ 8 , 5 , 3 , 1 ]
+[ "Kiwi" , "abricot" , "pomme" ] 1, 2, 3 [ 3 , 8 ][ 8 , 1 ]
+[ "b" , 2 , 1 , "a" ] 3 [ "b" , 2 , 1 , "a" ]
+[ [ "a" , 1 ] , [ "b" , 2 ] ] { "a" : 9 , "b" : 2 , "c" : 3 } { "a" : 1 , "b" : 2 }
+[Bonjour le Monde] [Bonjour le Monde  ] [  Bonjour le Monde]
+  BONJOUR LE MONDE    bonjour le monde  true10truefalse
+a+b+c bc ef [ 'a' , 'b' , 'c' ] cba
+[ "l1" , "l2" , "l3" ] 2 00042 x--|
+[ 0 , 1 , 2 , 3 , 4 ][ 2 , 3 , 4 ][ 10 , 7 , 4 , 1 ]
+intfloatstrlistmapnonePromisefunc
+Point Couleur char bool
+un et deux
+3
+4 5 2 314 10
+true 1
+3 -2 3 1024 -1 true false
+[ 1 , 2 , 3 , 4 , 5 ] true none
+1970-01-01T00:00:00.000Z 1970-01-02 1970 946684800000
+2026-12-14T17:39:05.123Z 1
+true
+true
+`sort` ne sait pas comparer str et number
+`reduce` d'une liste vide a besoin d'une valeur de départ
+`replace` : le texte à remplacer ne peut pas être vide
+`range` : le pas ne peut pas être 0
+`map` attend une fonction, pas number
+`assert` : la condition est fausse
+bdac
+map true
+outils chargé
+42 2 false
+4

@@ -74,6 +74,21 @@ static void error_print_location(const char *file, int line, int colone){
     fprintf(stderr,"^\n");
 }
 
+void error_print_header(const char *title, const char *file, int line, int colone, const char *message){
+    fflush(stdout);
+    fprintf(stderr,"%s: %s\n",title,message);
+    error_print_location(file,line,colone);
+}
+
+// Le nom du fichier tel que l'erreur l'a gardé : on retrouve sa source pour afficher la ligne.
+const char *error_known_file(const char *name){
+    for(source_t *source = sources; source != NULL; source = source->next){
+        if(strcmp(source->name,name) == 0)
+            return source->name;
+    }
+    return NULL;
+}
+
 static _Noreturn void error_report(const char *title, const char *file, int line, int colone, const char *format, va_list args){
     fflush(stdout);
     fprintf(stderr,"%s: ",title);
@@ -87,12 +102,6 @@ void error_syntax(const char *file, int line, int colone, const char *format, ..
     va_list args;
     va_start(args,format);
     error_report("erreur de syntaxe",file,line,colone,format,args);
-}
-
-void visitor_error(const ast_t *node, const char *format, ...){
-    va_list args;
-    va_start(args,format);
-    error_node_v(node,format,args);
 }
 
 void error_node_v(const ast_t *node, const char *format, va_list args){

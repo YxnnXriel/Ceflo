@@ -1,0 +1,2 @@
+// attendu: erreur: `p` est de type Promise, pas int
+var p::Promise = 3

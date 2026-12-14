@@ -59,6 +59,13 @@ void vm_error(VM *vm, const char *format, ...){
     error_node_v(vm_current_node(vm),format,args);
 }
 
+// Dans la VM, visitor_error ne sert qu'aux erreurs de compilation : elles arrêtent le programme.
+void visitor_error(const ast_t *node, const char *format, ...){
+    va_list args;
+    va_start(args,format);
+    error_node_v(node,format,args);
+}
+
 static _Noreturn __attribute__((format(printf,2,3))) void error_at(ast_t *node, const char *format, ...){
     va_list args;
     va_start(args,format);

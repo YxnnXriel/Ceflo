@@ -1,0 +1,60 @@
+var l = [5, 3, 8, 1]
+println(l.map(lfunc(x) { return x * 2 }), l.map(lfunc(x, i) { return i }))
+println(l.reduce(lfunc(a, b) { return a + b }), " ", l.reduce(lfunc(a, b) { return a + b }, 100))
+println(l.find(lfunc(x) { return x > 4 }), " ", l.find_index(lfunc(x) { return x > 6 }), " ", l.find(lfunc(x) { return x > 99 }))
+println(l.some(lfunc(x) { return x == 3 }), l.every(lfunc(x) { return x > 0 }), l.contains(8), l.index_of(1), l.index_of(42))
+println(l.copy().sort(), " ", l, " ", l.copy().sort(lfunc(a, b) { return b - a }))
+println(["pomme", "Kiwi", "abricot"].sort(), " ", [1, 2, 3].join(", "), " ", l.slice(1, -1), l.slice(-2))
+var m = [1, 2, 3]
+m.insert(0, "a"); m.insert(-1, "b"); println(m, " ", m.pop(), " ", m.reverse())
+var t = { a: 1, b: 2 }
+println(t.entries(), " ", t.copy().merge({ c: 3, a: 9 }), " ", t)
+var s = "  Bonjour le Monde  "
+println("[", s.trim(), "] [", s.trim_start(), "] [", s.trim_end(), "]")
+println(s.upper(), s.lower(), s.contains("le"), s.index_of("le"), s.starts_with("  B"), s.ends_with("x"))
+println("a-b-c".replace("-", "+"), " ", "abcdef".slice(1, 3), " ", "abcdef".slice(-2), " ", "abc".chars(), " ", "abc".reverse())
+println("l1\nl2\r\nl3".lines(), " ", "banana".count("an"), " ", "42".pad_start(5, "0"), " ", "x".pad_end(3, "-"), "|")
+println(range(5), range(2, 5), range(10, 0, -3))
+println(type(1), type(1.5), type("a"), type([]), type({}), type(none), type(sleep(0)), type(println))
+struct Point { var x = 0 }
+enum Couleur { ROUGE }
+println(type(new Point()), " ", type(Couleur.ROUGE), " ", type('c'), " ", type(true))
+try { assert(1 == 2, "un et deux") } catch e { println(e.message) }
+var p::Promise = Promise.resolve(3)
+println(await p)
+import math
+println(math.sqrt(16), " ", math.max(1, 5, 3), " ", math.min([4, 2, 8]), " ", math.floor(math.PI * 100), " ", math.clamp(15, 0, 10))
+math.seed(42); var a = math.random(); math.seed(42); println(a == math.random(), " ", math.random_int(1, 1))
+println(math.round(2.5), " ", math.trunc(-2.7), " ", math.abs(-3), " ", math.pow(2, 10), " ", math.sign(-4), " ", math.is_nan(math.NAN), " ", math.is_finite(math.INF))
+var paquet = [1, 2, 3, 4, 5]
+math.shuffle(paquet)
+println(paquet.copy().sort(), " ", paquet.contains(math.choice(paquet)), " ", math.choice([]))
+for var i = 0; i < 100; i += 1 {
+    var x = math.random_int(1, 6)
+    assert(x >= 1 and x <= 6 and x == math.floor(x), "random_int hors limites")
+}
+import time
+println(time.iso(0), " ", time.format(86400000, "%Y-%m-%d", true), " ", time.date(0, true).year, " ", time.timestamp(2000, 1, 1, true))
+println(time.iso(time.timestamp(2026, 12, 14, 17, 39, 5, true) + 123), " ", time.date(time.timestamp(2026, 12, 14, true), true).weekday)
+println(time.now() > time.timestamp(2020, 1, 1, true))
+var d = time.monotonic(); await sleep(20); println(time.monotonic() - d >= 19)
+
+// Les erreurs des méthodes
+try { [1, "a"].sort() } catch e { println(e.message) }
+try { [].reduce(lfunc(a, b) { return a }) } catch e { println(e.message) }
+try { "abc".replace("", "x") } catch e { println(e.message) }
+try { range(1, 2, 0) } catch e { println(e.message) }
+try { [1].map(3) } catch e { println(e.message) }
+try { assert(false) } catch e { println(e.message) }
+
+// Le tri est stable
+var gens = [{ n: "a", age: 3 }, { n: "b", age: 1 }, { n: "c", age: 3 }, { n: "d", age: 1 }]
+println(gens.sort(lfunc(x, y) { return x.age - y.age }).map(lfunc(p) { return p.n }).join(""))
+
+// import : un module entier dans un map
+import os
+println(type(os), " ", os.existe("bibliotheque.cf"))
+import modules.outils
+println(outils.double(21), " ", outils.VERSION, " ", outils.has("secret"))
+import "modules/outils.cf" as o
+println(o.double(2))

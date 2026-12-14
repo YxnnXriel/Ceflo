@@ -1,0 +1,31 @@
+{ "nom" : "Ceflo" , "version" : 2.5 , "tags" : [ "c" , "script" ] , "actif" : true , "rien" : none , "vide" : {} }
+Ceflo script true
+a
+b	"c" é 😀
+[ -1500 , 0 , 100 ]
+{"nom":"Ceflo","version":2.5,"tags":["c","script"],"actif":true,"rien":null,"vide":{}}
+{
+  "liste": [
+    1,
+    [
+      2,
+      3
+    ]
+  ],
+  "texte": "a\"b\\c\nd"
+}
+[] {}
+{"point":{"x":1,"y":2},"niveau":"haut","BAS":"c","3":null}
+false true
+json invalide : une clé entre guillemets est attendue (position 1)
+json invalide : valeur attendue (position 3)
+json invalide : `:` attendu (position 5)
+json invalide : valeur attendue (position 0)
+json invalide : chaîne jamais fermée (position 4)
+json invalide : texte en trop après la valeur (position 2)
+json invalide : fin du texte inattendue (position 0)
+json invalide : une clé entre guillemets est attendue (position 1)
+json invalide : séquence d'échappement inconnue (position 3)
+`stringify` : la valeur se contient elle-même
+`stringify` : func ne s'écrit pas en JSON
+"importé"

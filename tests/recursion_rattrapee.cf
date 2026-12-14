@@ -1,0 +1,14 @@
+// Une récursion infinie se rattrape, synchrone ou async
+func infinie(n) { return infinie(n + 1) }
+try { infinie(0) } catch e { println(e.message) }
+println("on continue")
+
+async func sans_fin(n) { return await sans_fin(n + 1) }
+try { await sans_fin(0) } catch e { println(e.message) }
+
+async func profonde(n) {
+    if n == 0 { return infinie(0) }
+    return await profonde(n - 1)
+}
+try { await profonde(10) } catch e { println(e.message) }
+println("toujours là")
