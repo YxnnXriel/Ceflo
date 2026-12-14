@@ -1,0 +1,2 @@
+// attendu: erreur: `sleep` attend un argument de type number, pas str
+sleep("1")

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include <ctype.h>
 
 #include "include/Value.h"
 #include "include/visitor.h"
@@ -646,6 +647,8 @@ static value_t *value_List_print(struct VISITOR_STRUCT *visitor, ast_t *node, va
     return makeNone();
 }
 
+static value_t *value_List_callback(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *function, value_t *item, int index);
+
 static value_t *value_List_filter(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
     Value_check_args(node,"filter",argc,1);
 
@@ -654,10 +657,317 @@ static value_t *value_List_filter(struct VISITOR_STRUCT *visitor, ast_t *node, v
     for(int i = 0; i < AS_LIST(self)->Size; i++){
         value_t *item = AS_LIST(self)->Item[i];
         gc_temp_push(item);
-        if(Value_is_true(visitor_call(visitor,node,args[0],&item,1)))
+        if(Value_is_true(value_List_callback(visitor,node,args[0],item,i)))
             Value_list_append(result,item);
     }
     return result;
+}
+
+
+
+// f(element) ou f(element, index) : la fonction reçoit l'index si elle prend deux paramètres.
+static value_t *value_List_callback(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *function, value_t *item, int index){
+    value_t *args[2] = {item,NULL};
+    int argc = 1;
+    if(function->type == FUNCTION && function->as.functionValue.definition->function_definition_args->Size == 2){
+        args[1] = makeNumber(index);
+        argc = 2;
+    }
+    return visitor_call(visitor,node,function,args,argc);
+}
+
+static void value_check_callable(ast_t *node, const char *name, value_t *value){
+    if(value->type != FUNCTION && value->type != BUILTIN)
+        visitor_error(node,"`%s` attend une fonction, pas %s",name,Value_type_name(value));
+}
+
+static value_t *value_List_map(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"map",argc,1);
+    value_check_callable(node,"map",args[0]);
+    value_t *result = makeList();
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        value_t *item = AS_LIST(self)->Item[i];
+        gc_temp_push(item);
+        Value_list_append(result,value_List_callback(visitor,node,args[0],item,i));
+    }
+    return result;
+}
+
+static value_t *value_List_for_each(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"for_each",argc,1);
+    value_check_callable(node,"for_each",args[0]);
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        value_t *item = AS_LIST(self)->Item[i];
+        gc_temp_push(item);
+        value_List_callback(visitor,node,args[0],item,i);
+    }
+    return makeNone();
+}
+
+// reduce(f, depart) : f(accumulateur, element). Sans départ, le premier élément l'est.
+static value_t *value_List_reduce(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    if(argc != 1 && argc != 2)
+        visitor_error(node,"`reduce` prend 1 ou 2 arguments, mais en reçoit %d",argc);
+    value_check_callable(node,"reduce",args[0]);
+
+    int start = 0;
+    value_t *total = argc == 2 ? args[1] : NULL;
+    if(total == NULL){
+        if(AS_LIST(self)->Size == 0)
+            visitor_error(node,"`reduce` d'une liste vide a besoin d'une valeur de départ");
+        total = AS_LIST(self)->Item[0];
+        start = 1;
+    }
+    for(int i = start; i < AS_LIST(self)->Size; i++){
+        value_t *pair[2] = {total,AS_LIST(self)->Item[i]};
+        gc_temp_push(pair[1]);
+        total = visitor_call(visitor,node,args[0],pair,2);
+    }
+    return total;
+}
+
+static int value_List_find_position(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t *function, const char *name){
+    value_check_callable(node,name,function);
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        value_t *item = AS_LIST(self)->Item[i];
+        gc_temp_push(item);
+        if(Value_is_true(value_List_callback(visitor,node,function,item,i)))
+            return i;
+    }
+    return -1;
+}
+
+static value_t *value_List_find(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"find",argc,1);
+    int index = value_List_find_position(visitor,node,self,args[0],"find");
+    return index >= 0 ? AS_LIST(self)->Item[index] : makeNone();
+}
+
+static value_t *value_List_find_index(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"find_index",argc,1);
+    return makeNumber(value_List_find_position(visitor,node,self,args[0],"find_index"));
+}
+
+static value_t *value_List_some(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"some",argc,1);
+    return makeBool(value_List_find_position(visitor,node,self,args[0],"some") >= 0);
+}
+
+static value_t *value_List_every(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    Value_check_args(node,"every",argc,1);
+    value_check_callable(node,"every",args[0]);
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        value_t *item = AS_LIST(self)->Item[i];
+        gc_temp_push(item);
+        if(!Value_is_true(value_List_callback(visitor,node,args[0],item,i)))
+            return makeBool(false);
+    }
+    return makeBool(true);
+}
+
+static int value_List_index(value_t *self, value_t *wanted){
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        if(Value_equals(AS_LIST(self)->Item[i],wanted))
+            return i;
+    }
+    return -1;
+}
+
+static value_t *value_List_index_of(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"index_of",argc,1);
+    return makeNumber(value_List_index(self,args[0]));
+}
+
+static value_t *value_List_contains(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"contains",argc,1);
+    return makeBool(value_List_index(self,args[0]) >= 0);
+}
+
+// join(", ") : le texte des éléments, séparés
+static value_t *value_List_join(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    if(argc > 1)
+        visitor_error(node,"`join` prend au plus 1 argument, mais en reçoit %d",argc);
+    if(argc == 1)
+        Value_check_type(node,"join",args[0],STRING);
+
+    buffer_t buffer;
+    newBuffer(&buffer);
+    error_hold(&buffer,error_release_buffer);
+    for(int i = 0; i < AS_LIST(self)->Size; i++){
+        if(i > 0 && argc == 1)
+            Buffer_Append(&buffer,AS_STRING(args[0])->str,(size_t)AS_STRING(args[0])->lenght);
+        Value_to_buffer(visitor,&buffer,AS_LIST(self)->Item[i]);
+    }
+    error_drop(&buffer);
+    value_t *result = makeStringLenght(buffer.data,(int)buffer.size);
+    Buffer_Free(&buffer);
+    return result;
+}
+
+static value_t *value_List_reverse(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"reverse",argc,0);
+    list_t *list = AS_LIST(self);
+    for(int i = 0, j = list->Size - 1; i < j; i++, j--){
+        void *saved = list->Item[i];
+        list->Item[i] = list->Item[j];
+        list->Item[j] = saved;
+    }
+    return self;
+}
+
+// Un index négatif compte depuis la fin : -1 est le dernier.
+static int value_slice_bound(ast_t *node, const char *name, value_t *value, int size){
+    int index = Value_check_index(node,name,value);
+    if(AS_NUMBER(value) < 0)
+        index = AS_NUMBER(value) < -size ? 0 : size + (int)AS_NUMBER(value);
+    if(AS_NUMBER(value) > size)
+        index = size;
+    return index < 0 ? 0 : (index > size ? size : index);
+}
+
+static void value_slice_range(ast_t *node, const char *name, value_t **args, int argc, int size, int *start, int *end){
+    if(argc < 1 || argc > 2)
+        visitor_error(node,"`%s` prend 1 ou 2 arguments, mais en reçoit %d",name,argc);
+    *start = value_slice_bound(node,name,args[0],size);
+    *end = argc == 2 ? value_slice_bound(node,name,args[1],size) : size;
+    if(*end < *start)
+        *end = *start;
+}
+
+static value_t *value_List_slice(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    int start, end;
+    value_slice_range(node,"slice",args,argc,AS_LIST(self)->Size,&start,&end);
+    value_t *result = makeList();
+    for(int i = start; i < end; i++)
+        Value_list_append(result,AS_LIST(self)->Item[i]);
+    return result;
+}
+
+static value_t *value_List_pop(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"pop",argc,0);
+    list_t *list = AS_LIST(self);
+    if(list->Size == 0)
+        return makeNone();
+    list->Size -= 1;
+    return list->Item[list->Size];
+}
+
+// insert(i, valeur) : la valeur prend la place i, la suite se décale
+static value_t *value_List_insert(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"insert",argc,2);
+    list_t *list = AS_LIST(self);
+    int index = value_slice_bound(node,"insert",args[0],list->Size);
+    Value_list_append(self,args[1]);
+    memmove(&list->Item[index + 1],&list->Item[index],(size_t)(list->Size - 1 - index) * sizeof(void*));
+    list->Item[index] = args[1];
+    return makeNone();
+}
+
+static value_t *value_List_clear(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"clear",argc,0);
+    AS_LIST(self)->Size = 0;
+    return makeNone();
+}
+
+static value_t *value_List_copy(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"copy",argc,0);
+    value_t *result = makeList();
+    for(int i = 0; i < AS_LIST(self)->Size; i++)
+        Value_list_append(result,AS_LIST(self)->Item[i]);
+    return result;
+}
+
+/*
+    sort() range les nombres et les textes dans l'ordre naturel. sort(f) demande à f(a, b) :
+    un nombre négatif si a passe avant b, positif s'il passe après, 0 sinon.
+    Le tri est stable : deux éléments égaux gardent leur ordre.
+*/
+typedef struct{
+    struct VISITOR_STRUCT *visitor;
+    ast_t *node;
+    value_t *compare;
+}sort_context_t;
+
+static int value_sort_compare(sort_context_t *context, value_t *a, value_t *b){
+    if(context->compare != NULL){
+        value_t *pair[2] = {a,b};
+        value_t *order = visitor_call(context->visitor,context->node,context->compare,pair,2);
+        if(order->type == BOOL)
+            return AS_BOOL(order) ? -1 : 1;
+        if(order->type != NUMBER)
+            visitor_error(context->node,"`sort` : la fonction doit retourner un nombre, pas %s",Value_type_name(order));
+        return AS_NUMBER(order) < 0 ? -1 : (AS_NUMBER(order) > 0 ? 1 : 0);
+    }
+
+    if(Value_is_numeric(a) && Value_is_numeric(b)){
+        double x = Value_as_double(a), y = Value_as_double(b);
+        return x < y ? -1 : (x > y ? 1 : 0);
+    }
+    bool is_text = false;
+    int order = Value_compare_text(a,b,&is_text);
+    if(!is_text)
+        visitor_error(context->node,"`sort` ne sait pas comparer %s et %s",Value_type_name(a),Value_type_name(b));
+    return order;
+}
+
+static void value_merge_sort(sort_context_t *context, void **items, void **scratch, int size){
+    if(size < 2)
+        return;
+    int half = size / 2;
+    value_merge_sort(context,items,scratch,half);
+    value_merge_sort(context,items + half,scratch,size - half);
+
+    int i = 0, j = half, k = 0;
+    while(i < half && j < size){
+        if(value_sort_compare(context,items[j],items[i]) < 0)
+            scratch[k++] = items[j++];
+        else
+            scratch[k++] = items[i++];
+    }
+    while(i < half) scratch[k++] = items[i++];
+    while(j < size) scratch[k++] = items[j++];
+    memcpy(items,scratch,(size_t)size * sizeof(void*));
+}
+
+static void value_release_pointer(void *pointer){
+    free(*(void**)pointer);
+}
+
+static value_t *value_List_sort(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    if(argc > 1)
+        visitor_error(node,"`sort` prend au plus 1 argument, mais en reçoit %d",argc);
+    if(argc == 1)
+        value_check_callable(node,"sort",args[0]);
+
+    list_t *list = AS_LIST(self);
+    int size = list->Size;
+    if(size < 2)
+        return self;
+
+    // On trie une copie : la fonction de comparaison peut modifier la liste pendant le tri.
+    void **items = ceflo_alloc((size_t)size * 2 * sizeof(void*));
+    memcpy(items,list->Item,(size_t)size * sizeof(void*));
+    value_t *keep = makeList();
+    for(int i = 0; i < size; i++)
+        Value_list_append(keep,items[i]);
+
+    sort_context_t context = {visitor,node,argc == 1 ? args[0] : NULL};
+    error_hold(&items,value_release_pointer);
+    value_merge_sort(&context,items,items + size,size);
+    error_drop(&items);
+
+    if(list->Size == size)
+        memcpy(list->Item,items,(size_t)size * sizeof(void*));
+    free(items);
+    return self;
 }
 
 
@@ -727,6 +1037,59 @@ static value_t *value_Map_values(struct VISITOR_STRUCT *visitor, ast_t *node, va
             Value_list_append(result,AS_MAP(self)->entries[i].value);
     }
     return result;
+}
+
+
+
+// entries() : [ [cle, valeur] , ... ]
+static value_t *value_Map_entries(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"entries",argc,0);
+    value_t *result = makeList();
+    for(int i = 0; i < AS_MAP(self)->size; i++){
+        if(AS_MAP(self)->entries[i].key == NULL)
+            continue;
+        value_t *pair = makeList();
+        Value_list_append(pair,AS_MAP(self)->entries[i].key);
+        Value_list_append(pair,AS_MAP(self)->entries[i].value);
+        Value_list_append(result,pair);
+    }
+    return result;
+}
+
+static value_t *value_Map_copy(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"copy",argc,0);
+    value_t *result = makeMap();
+    for(int i = 0; i < AS_MAP(self)->size; i++){
+        if(AS_MAP(self)->entries[i].key != NULL)
+            map_set(AS_MAP(result),AS_MAP(self)->entries[i].key,AS_MAP(self)->entries[i].value);
+    }
+    return result;
+}
+
+static value_t *value_Map_clear(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"clear",argc,0);
+    for(int i = 0; i < AS_MAP(self)->size; i++){
+        value_t *key = AS_MAP(self)->entries[i].key;
+        if(key != NULL)
+            map_remove(AS_MAP(self),key);
+    }
+    return makeNone();
+}
+
+// merge(autre) : ajoute ou remplace les clés de l'autre map, et retourne celui-ci
+static value_t *value_Map_merge(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"merge",argc,1);
+    Value_check_type(node,"merge",args[0],MAP);
+    map_t *other = AS_MAP(args[0]);
+    for(int i = 0; i < other->size; i++){
+        if(other->entries[i].key != NULL)
+            map_set(AS_MAP(self),other->entries[i].key,other->entries[i].value);
+    }
+    return self;
 }
 
 
@@ -801,6 +1164,218 @@ static value_t *value_Str_split(struct VISITOR_STRUCT *visitor, ast_t *node, val
 }
 
 
+
+static value_t *value_Str_case(ast_t *node, value_t *self, int argc, const char *name, int (*change)(int)){
+    Value_check_args(node,name,argc,0);
+    value_t *result = makeStringLenght(AS_STRING(self)->str,AS_STRING(self)->lenght);
+    for(int i = 0; i < AS_STRING(result)->lenght; i++)
+        AS_STRING(result)->str[i] = (char)change((unsigned char)AS_STRING(result)->str[i]);
+    return result;
+}
+
+static value_t *value_Str_upper(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    return value_Str_case(node,self,argc,"upper",toupper);
+}
+
+static value_t *value_Str_lower(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    return value_Str_case(node,self,argc,"lower",tolower);
+}
+
+static value_t *value_Str_trim_sides(ast_t *node, value_t *self, int argc, const char *name, bool start, bool end){
+    Value_check_args(node,name,argc,0);
+    const char *text = AS_STRING(self)->str;
+    int first = 0, last = AS_STRING(self)->lenght;
+    while(start && first < last && isspace((unsigned char)text[first])) first++;
+    while(end && last > first && isspace((unsigned char)text[last - 1])) last--;
+    return makeStringLenght(text + first,last - first);
+}
+
+static value_t *value_Str_trim(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    return value_Str_trim_sides(node,self,argc,"trim",true,true);
+}
+
+static value_t *value_Str_trim_start(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    return value_Str_trim_sides(node,self,argc,"trim_start",true,false);
+}
+
+static value_t *value_Str_trim_end(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    return value_Str_trim_sides(node,self,argc,"trim_end",false,true);
+}
+
+// La position de `wanted` à partir de `from`, ou -1.
+static int value_Str_find(string_t *text, string_t *wanted, int from){
+    if(wanted->lenght == 0)
+        return from <= text->lenght ? from : -1;
+    for(int i = from; i + wanted->lenght <= text->lenght; i++){
+        if(memcmp(text->str + i,wanted->str,(size_t)wanted->lenght) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static value_t *value_Str_index_of(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"index_of",argc,1);
+    Value_check_type(node,"index_of",args[0],STRING);
+    return makeNumber(value_Str_find(AS_STRING(self),AS_STRING(args[0]),0));
+}
+
+static value_t *value_Str_contains(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"contains",argc,1);
+    Value_check_type(node,"contains",args[0],STRING);
+    return makeBool(value_Str_find(AS_STRING(self),AS_STRING(args[0]),0) >= 0);
+}
+
+static value_t *value_Str_starts_with(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"starts_with",argc,1);
+    Value_check_type(node,"starts_with",args[0],STRING);
+    string_t *text = AS_STRING(self), *start = AS_STRING(args[0]);
+    return makeBool(start->lenght <= text->lenght && memcmp(text->str,start->str,(size_t)start->lenght) == 0);
+}
+
+static value_t *value_Str_ends_with(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"ends_with",argc,1);
+    Value_check_type(node,"ends_with",args[0],STRING);
+    string_t *text = AS_STRING(self), *end = AS_STRING(args[0]);
+    return makeBool(end->lenght <= text->lenght &&
+        memcmp(text->str + text->lenght - end->lenght,end->str,(size_t)end->lenght) == 0);
+}
+
+// replace(ancien, nouveau) : remplace toutes les occurrences
+static value_t *value_Str_replace(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"replace",argc,2);
+    Value_check_type(node,"replace",args[0],STRING);
+    Value_check_type(node,"replace",args[1],STRING);
+    string_t *text = AS_STRING(self), *old = AS_STRING(args[0]), *new = AS_STRING(args[1]);
+    if(old->lenght == 0)
+        visitor_error(node,"`replace` : le texte à remplacer ne peut pas être vide");
+
+    buffer_t buffer;
+    newBuffer(&buffer);
+    int start = 0;
+    for(int found = value_Str_find(text,old,0); found >= 0; found = value_Str_find(text,old,start)){
+        Buffer_Append(&buffer,text->str + start,(size_t)(found - start));
+        Buffer_Append(&buffer,new->str,(size_t)new->lenght);
+        start = found + old->lenght;
+    }
+    Buffer_Append(&buffer,text->str + start,(size_t)(text->lenght - start));
+    value_t *result = makeStringLenght(buffer.data,(int)buffer.size);
+    Buffer_Free(&buffer);
+    return result;
+}
+
+static value_t *value_Str_slice(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    int start, end;
+    value_slice_range(node,"slice",args,argc,AS_STRING(self)->lenght,&start,&end);
+    return makeStringLenght(AS_STRING(self)->str + start,end - start);
+}
+
+static value_t *value_Str_chars(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"chars",argc,0);
+    value_t *result = makeList();
+    for(int i = 0; i < AS_STRING(self)->lenght; i++)
+        Value_list_append(result,makeChar(AS_STRING(self)->str[i]));
+    return result;
+}
+
+// lines() : les lignes, sans leur fin \n ou \r\n
+static value_t *value_Str_lines(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"lines",argc,0);
+    value_t *result = makeList();
+    string_t *text = AS_STRING(self);
+    int start = 0;
+    while(start < text->lenght){
+        char *newline = memchr(text->str + start,'\n',(size_t)(text->lenght - start));
+        int end = newline != NULL ? (int)(newline - text->str) : text->lenght;
+        int lenght = end - start;
+        if(lenght > 0 && text->str[end - 1] == '\r')
+            lenght -= 1;
+        Value_list_append(result,makeStringLenght(text->str + start,lenght));
+        start = end + 1;
+    }
+    return result;
+}
+
+static value_t *value_Str_reverse(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;(void)args;
+    Value_check_args(node,"reverse",argc,0);
+    value_t *result = makeStringLenght(AS_STRING(self)->str,AS_STRING(self)->lenght);
+    char *text = AS_STRING(result)->str;
+    for(int i = 0, j = AS_STRING(result)->lenght - 1; i < j; i++, j--){
+        char saved = text[i];
+        text[i] = text[j];
+        text[j] = saved;
+    }
+    return result;
+}
+
+static value_t *value_Str_count(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"count",argc,1);
+    Value_check_type(node,"count",args[0],STRING);
+    if(AS_STRING(args[0])->lenght == 0)
+        visitor_error(node,"`count` : le texte cherché ne peut pas être vide");
+    int count = 0;
+    for(int found = value_Str_find(AS_STRING(self),AS_STRING(args[0]),0); found >= 0;
+        found = value_Str_find(AS_STRING(self),AS_STRING(args[0]),found + AS_STRING(args[0])->lenght))
+        count += 1;
+    return makeNumber(count);
+}
+
+// pad_start(5, "0") : "42" devient "00042"
+static value_t *value_Str_pad(ast_t *node, value_t *self, value_t **args, int argc, const char *name, bool at_start){
+    if(argc != 1 && argc != 2)
+        visitor_error(node,"`%s` prend 1 ou 2 arguments, mais en reçoit %d",name,argc);
+    int width = Value_check_index(node,name,args[0]);
+    const char *fill = " ";
+    int fill_size = 1;
+    if(argc == 2){
+        Value_check_type(node,name,args[1],STRING);
+        fill = AS_STRING(args[1])->str;
+        fill_size = AS_STRING(args[1])->lenght;
+    }
+    string_t *text = AS_STRING(self);
+    if(width <= text->lenght || fill_size == 0)
+        return self;
+    if(width > 100 * 1024 * 1024)
+        visitor_error(node,"chaîne trop longue");
+
+    buffer_t buffer;
+    newBuffer(&buffer);
+    if(!at_start)
+        Buffer_Append(&buffer,text->str,(size_t)text->lenght);
+    for(int i = 0; i < width - text->lenght; i++)
+        Buffer_Append_Char(&buffer,fill[i % fill_size]);
+    if(at_start)
+        Buffer_Append(&buffer,text->str,(size_t)text->lenght);
+    value_t *result = makeStringLenght(buffer.data,(int)buffer.size);
+    Buffer_Free(&buffer);
+    return result;
+}
+
+static value_t *value_Str_pad_start(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    return value_Str_pad(node,self,args,argc,"pad_start",true);
+}
+
+static value_t *value_Str_pad_end(struct VISITOR_STRUCT *visitor, ast_t *node, value_t *self, value_t **args, int argc){
+    (void)visitor;
+    return value_Str_pad(node,self,args,argc,"pad_end",false);
+}
+
+
 //                          ===================================== $METHODES ===============================================
 
 
@@ -819,6 +1394,23 @@ static const method_t attr_value_list[] = {
     {"length",&value_List_lenght},
     {"print",&value_List_print},
     {"filter",&value_List_filter},
+    {"map",&value_List_map},
+    {"for_each",&value_List_for_each},
+    {"reduce",&value_List_reduce},
+    {"find",&value_List_find},
+    {"find_index",&value_List_find_index},
+    {"some",&value_List_some},
+    {"every",&value_List_every},
+    {"index_of",&value_List_index_of},
+    {"contains",&value_List_contains},
+    {"join",&value_List_join},
+    {"reverse",&value_List_reverse},
+    {"slice",&value_List_slice},
+    {"pop",&value_List_pop},
+    {"insert",&value_List_insert},
+    {"clear",&value_List_clear},
+    {"copy",&value_List_copy},
+    {"sort",&value_List_sort},
     {NULL,NULL},
 };
 
@@ -831,6 +1423,10 @@ static const method_t attr_value_map[] = {
     {"values",&value_Map_values},
     {"lenght",&value_Map_lenght},
     {"length",&value_Map_lenght},
+    {"entries",&value_Map_entries},
+    {"copy",&value_Map_copy},
+    {"clear",&value_Map_clear},
+    {"merge",&value_Map_merge},
     {NULL,NULL},
 };
 
@@ -844,6 +1440,23 @@ static const method_t attr_value_str[] = {
     {"length",&value_Str_lenght},
     {"format",&value_Str_format},
     {"split",&value_Str_split},
+    {"upper",&value_Str_upper},
+    {"lower",&value_Str_lower},
+    {"trim",&value_Str_trim},
+    {"trim_start",&value_Str_trim_start},
+    {"trim_end",&value_Str_trim_end},
+    {"index_of",&value_Str_index_of},
+    {"contains",&value_Str_contains},
+    {"starts_with",&value_Str_starts_with},
+    {"ends_with",&value_Str_ends_with},
+    {"replace",&value_Str_replace},
+    {"slice",&value_Str_slice},
+    {"chars",&value_Str_chars},
+    {"lines",&value_Str_lines},
+    {"reverse",&value_Str_reverse},
+    {"count",&value_Str_count},
+    {"pad_start",&value_Str_pad_start},
+    {"pad_end",&value_Str_pad_end},
     {NULL,NULL},
 };
 

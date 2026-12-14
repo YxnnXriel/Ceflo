@@ -1,2 +1,2 @@
-// attendu: erreur: list n'a pas de méthode `pop`
-[].pop()
+// attendu: erreur: list n'a pas de méthode `envoler`
+[].envoler()

@@ -286,9 +286,13 @@ test("les listes de l'éditeur suivent l'interpréteur", { skip: !fs.existsSync(
         assert.deepStrictEqual(Object.keys(METHODS[kind]).sort(), names, kind);
     }
 
-    const bulletin = src("bulletin.c");
-    const list = bulletin.slice(bulletin.indexOf("Bulletin_List"), bulletin.indexOf("{NULL,NULL}"));
-    const builtins = [...list.matchAll(/\{"(\w+)"/g)].map((match) => match[1]).sort();
+    // Les fonctions fournies viennent de bulletin.c, et de async.c pour sleep, setTimeout...
+    const table = (file, name) => {
+        const text = src(file);
+        const start = text.indexOf(`${name}[]`);
+        return [...text.slice(start, text.indexOf("{NULL,NULL}", start)).matchAll(/\{"(\w+)"/g)].map((match) => match[1]);
+    };
+    const builtins = [...table("bulletin.c", "Bulletin_List"), ...table("async.c", "Async_List")].sort();
     assert.deepStrictEqual(Object.keys(BUILTINS).sort(), builtins);
 
     const lexer = src("lexer.c");

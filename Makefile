@@ -34,7 +34,7 @@ sanitize : libs
 	$(CC) $(SANITIZE) -o $(EXEC)_asan $(SRC) $(LDFLAGS)
 	tests/run.sh ./$(EXEC)_asan
 	$(CC) $(SANITIZE) -DCEFLO_GC_STRESS -o $(EXEC)_stress $(SRC) $(LDFLAGS)
-	CEFLO_TEST_SKIP="memoire recursion map_grand" tests/run.sh ./$(EXEC)_stress
+	CEFLO_TEST_SKIP="memoire recursion recursion_rattrapee map_grand" tests/run.sh ./$(EXEC)_stress
 
 # Cherche les fuites de mémoire. Pour un autre script : make val VAL_FILE=exemple/4_listes.cf
 # La pile de valgrind doit avoir la même taille que celle demandée par ceflo_stack_init.

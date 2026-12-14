@@ -1,0 +1,134 @@
+// async / await et les promesses
+
+async func double(x) {
+    await sleep(5)
+    return x * 2
+}
+
+// Une fonction async retourne une promesse, et son corps commence tout de suite
+async func trace() {
+    println("trace : début")
+    await sleep(1)
+    println("trace : après l'attente")
+    return "fini"
+}
+var p = trace()
+println("après l'appel : ", p)
+println(await p)
+println(p, " ", p.state)
+
+// await au milieu d'une expression
+println(await double(10) + await double(1))
+
+// await sur une valeur qui n'est pas une promesse la rend telle quelle
+println(await 7)
+
+// L'ordre : le code synchrone, puis les microtâches, puis les minuteries
+setTimeout(lfunc() { println("4. minuterie") }, 0)
+Promise.resolve(1).then(lfunc(v) { println("2. then") })
+async func micro() { await none; println("3. après await") }
+micro()
+println("1. synchrone")
+await sleep(10)
+
+// then, catch et finally s'enchaînent
+var chaine = double(1)
+    .then(lfunc(v) { return v + 1 })
+    .then(lfunc(v) { throw "raté à " + v })
+    .catch(lfunc(e) { return "rattrapé : " + e })
+    .finally(lfunc() { println("finally de la chaîne") })
+println(await chaine)
+
+// Un then qui retourne une promesse attend celle-ci
+println(await Promise.resolve(3).then(lfunc(v) { return double(v) }))
+
+// then(succès, échec)
+println(await Promise.reject("non").then(lfunc(v) { return "oui" }, lfunc(e) { return "échec : " + e }))
+
+// Les erreurs d'une fonction async rejettent sa promesse
+async func echoue(message) {
+    await sleep(1)
+    throw message
+}
+try { await echoue("perdu") } catch e { println("await : ", e) }
+async func erreur_programme() { return [][3] }
+try { await erreur_programme() } catch e { println(e.message) }
+
+// new Promise
+var attente = new Promise(lfunc(resolve, reject) {
+    setTimeout(lfunc(valeur) { resolve(valeur) }, 5, "tenue")
+})
+println(await attente)
+println(await new Promise(lfunc(resolve, reject) { reject("refusée") }).catch(lfunc(e) { return e }))
+println(await new Promise(lfunc(resolve, reject) { throw "lancée" }).catch(lfunc(e) { return e }))
+// Seul le premier règlement compte
+println(await new Promise(lfunc(resolve, reject) { resolve(1); resolve(2); reject(3) }))
+
+// Promise.withResolvers
+var r = Promise.withResolvers()
+setTimeout(lfunc() { r.resolve("de l'extérieur") }, 1)
+println(await r.promise)
+
+// Les combinaisons
+println(await Promise.all([double(1), double(2), 3]))
+println(await Promise.all([]))
+println(await Promise.race([sleep(50).then(lfunc(v) { return "lent" }), sleep(1).then(lfunc(v) { return "rapide" })]))
+println(await Promise.allSettled([echoue("a"), double(4)]))
+println(await Promise.any([echoue("a"), double(5)]))
+try { await Promise.any([echoue("a"), echoue("b")]) } catch e { println(e.message, " ", e.erreurs) }
+try { await Promise.all([double(1), echoue("all")]) } catch e { println("all : ", e) }
+
+// Les fibres avancent ensemble : trois attentes de 30 ms durent 30 ms, pas 90
+async func compte(nom, n) {
+    for var i = 0; i < n; i += 1 {
+        await sleep(10)
+        println(nom, " ", i)
+    }
+    return nom
+}
+println(await Promise.all([compte("a", 3), compte("b", 2)]))
+
+// setInterval et clearInterval
+var tours = 0
+var id = 0
+var fini = new Promise(lfunc(resolve, reject) {
+    id = setInterval(lfunc() {
+        tours += 1
+        if tours == 3 { clearInterval(id); resolve(tours) }
+    }, 2)
+})
+println("intervalle : ", await fini)
+println(clearTimeout(setTimeout(lfunc() { println("jamais") }, 1)))
+
+// Des méthodes async, et async lfunc
+struct Compteur {
+    var n = 0
+    async func ajoute(x) {
+        await sleep(1)
+        n += x
+        return self
+    }
+}
+var c = new Compteur()
+await c.ajoute(2)
+await c.ajoute(3)
+println("compteur : ", c.n)
+var anonyme = async lfunc(x) { await sleep(1); return x + "!" }
+println(await anonyme("lfunc"))
+
+// Le type Promise
+var promesse::Promise = double(2)
+println(type(promesse), " ", await promesse)
+
+// Beaucoup de fonctions async en même temps
+async func carre(i) {
+    await sleep(i % 5)
+    return i * i
+}
+var toutes = []
+for var i = 0; i < 1000; i += 1 { toutes.append(carre(i)) }
+println(await Promise.all(toutes).then(lfunc(l) { return l.reduce(lfunc(a, b) { return a + b }) }))
+
+// Ce qui reste à faire après la fin du script se fait quand même
+setTimeout(lfunc() { println("après la fin du script") }, 5)
+println("fin du script")

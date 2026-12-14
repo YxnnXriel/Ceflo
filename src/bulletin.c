@@ -1,10 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "include/bulletin.h"
 #include "include/error.h"
 #include "include/parser.h"
+#include "include/typer.h"
 
 static value_t *bulletin_print(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)node;
@@ -167,6 +169,51 @@ static value_t *bulletin_printf(visitor_t *visitor, ast_t *node, value_t **args,
 }
 
 
+//                          ===================================== $OUTILS ==================================================
+
+
+// range(5) donne [0, 1, 2, 3, 4], range(2, 5) [2, 3, 4], range(10, 0, -3) [10, 7, 4, 1]
+static value_t *bulletin_range(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    if(argc < 1 || argc > 3)
+        visitor_error(node,"`range` prend de 1 à 3 arguments, mais en reçoit %d",argc);
+    for(int i = 0; i < argc; i++)
+        Value_check_type(node,"range",args[i],NUMBER);
+
+    double start = argc == 1 ? 0 : AS_NUMBER(args[0]);
+    double end = argc == 1 ? AS_NUMBER(args[0]) : AS_NUMBER(args[1]);
+    double step = argc == 3 ? AS_NUMBER(args[2]) : 1;
+    if(step == 0 || !isfinite(step))
+        visitor_error(node,"`range` : le pas ne peut pas être 0");
+    if((end - start) / step > 100000000)
+        visitor_error(node,"`range` : liste trop longue");
+
+    value_t *result = makeList();
+    for(double x = start; step > 0 ? x < end : x > end; x += step)
+        Value_list_append(result,makeNumber(x));
+    return result;
+}
+
+// type(3) donne "int", type("a") "str", type(new Point()) "Point"
+static value_t *bulletin_type(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    Value_check_args(node,"type",argc,1);
+    return makeString(typer_type_name(args[0]));
+}
+
+// assert(condition, "message") : lance une erreur si la condition est fausse
+static value_t *bulletin_assert(visitor_t *visitor, ast_t *node, value_t **args, int argc){
+    (void)visitor;
+    if(argc != 1 && argc != 2)
+        visitor_error(node,"`assert` prend 1 ou 2 arguments, mais en reçoit %d",argc);
+    if(Value_is_true(args[0]))
+        return makeNone();
+    if(argc == 2 && args[1]->type == STRING)
+        visitor_error(node,"%s",AS_STRING(args[1])->str);
+    visitor_error(node,"`assert` : la condition est fausse");
+}
+
+
 //                          ===================================== $TABLE ==================================================
 
 
@@ -183,6 +230,9 @@ static const bulletin Bulletin_List[] = {
     {"printf",&bulletin_printf},
     {"nextInt",&bulletin_nextInt},
     {"exit",&bulletin_exit},
+    {"range",&bulletin_range},
+    {"type",&bulletin_type},
+    {"assert",&bulletin_assert},
     {NULL,NULL}
 };
 

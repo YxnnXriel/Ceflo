@@ -1,0 +1,2 @@
+// attendu: erreur de syntaxe: `as` attendu
+import "modules/outils.cf"

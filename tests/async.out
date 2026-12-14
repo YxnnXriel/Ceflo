@@ -1,0 +1,43 @@
+trace : début
+après l'appel : <Promise pending>
+trace : après l'attente
+fini
+<Promise fulfilled : fini> fulfilled
+22
+7
+1. synchrone
+2. then
+3. après await
+4. minuterie
+finally de la chaîne
+rattrapé : raté à 3
+6
+échec : non
+await : perdu
+l'index 3 n'existe pas (taille : 0)
+tenue
+refusée
+lancée
+1
+de l'extérieur
+[ 2 , 4 , 3 ]
+[]
+rapide
+[ { "status" : "rejected" , "reason" : "a" } , { "status" : "fulfilled" , "value" : 8 } ]
+10
+toutes les promesses ont été rejetées [ "a" , "b" ]
+all : all
+a 0
+b 0
+a 1
+b 1
+a 2
+[ "a" , "b" ]
+intervalle : 3
+true
+compteur : 5
+lfunc!
+Promise 4
+332833500
+fin du script
+après la fin du script

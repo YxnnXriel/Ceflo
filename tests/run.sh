@@ -121,6 +121,10 @@ check_exit_code(){
 check_exit_code "main retourne 7" 'func main() { return 7 }' 7
 check_exit_code "main sans return" 'func main(argv::list) : none { }' 0
 check_exit_code "exit dans main" 'func main() { exit(3); return 7 }' 3
+check_exit_code "main async" 'async func main() { await sleep(1); return 5 }' 5
+check_exit_code "exit dans une fibre" 'async func f() { await sleep(1); exit(4) }
+f()
+await sleep(100)' 4
 
 cd "$ROOT/exemple" || exit 1
 

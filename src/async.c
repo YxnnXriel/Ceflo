@@ -561,7 +561,10 @@ static void fiber_run(fiber_t *fiber){
 }
 
 static void job_run(job_t *job){
-    reaction_t *reaction = job->reaction;
+    // La réaction est rendue avant d'agir : la fibre réveillée peut appeler exit().
+    reaction_t copy = *job->reaction;
+    reaction_t *reaction = &copy;
+    free(job->reaction);
     promise_t *source = AS_NATIVE(job->source);
     bool rejected = source->state == PROMISE_REJECTED;
 
@@ -597,8 +600,6 @@ static void job_run(job_t *job){
             reaction->native(reaction->state,reaction->index,source->value,rejected);
             break;
     }
-
-    free(reaction);
 }
 
 value_t *async_call(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc){
@@ -808,7 +809,7 @@ static void async_check_unhandled(void){
     unhandled->Size = 0;
 }
 
-static void loop_drain(void){
+static void loop_drain(bool check_unhandled){
     job_t job;
     while(job_pop(&job)){
         // Sortie de la file, la tâche n'est plus marquée par async_mark : les temporaires la gardent.
@@ -821,7 +822,8 @@ static void loop_drain(void){
         job_run(&job);
         gc_temp_reset(mark);
     }
-    async_check_unhandled();
+    if(check_unhandled)
+        async_check_unhandled();
 }
 
 static bool loop_has_work(void){
@@ -893,7 +895,7 @@ static void loop_wait(void){
 void async_run(void){
     size_t mark = gc_temp_mark();
     while(true){
-        loop_drain();
+        loop_drain(true);
         if(!loop_has_work())
             break;
         loop_wait();
@@ -904,7 +906,7 @@ void async_run(void){
 static void loop_run_until(value_t *promise, ast_t *node){
     size_t mark = gc_temp_mark();
     while(true){
-        loop_drain();
+        loop_drain(true);
         if(!promise_is_pending(promise))
             break;
         if(!loop_has_work())
@@ -915,22 +917,32 @@ static void loop_run_until(value_t *promise, ast_t *node){
     gc_temp_reset(mark);
 }
 
+/**
+ * @brief comme en JavaScript, `await` laisse toujours passer les microtâches en attente,
+ *        même devant une valeur déjà prête : l'ordre d'exécution ne dépend pas de l'état
+ *        de la promesse.
+ */
 value_t *async_await(visitor_t *visitor, ast_t *node, value_t *value){
-    if(!promise_is(value))
-        return value;
+    if(!promise_is(value)){
+        if(fiber_current == NULL){
+            loop_drain(false);
+            return value;
+        }
+        value = promise_resolved(value);
+    }
 
     promise_t *promise = AS_NATIVE(value);
     promise->handled = true;
 
-    if(promise->state == PROMISE_PENDING){
-        if(fiber_current != NULL){
-            reaction_t *reaction = reaction_new(REACT_FIBER);
-            reaction->fiber = fiber_current;
-            promise_add_reaction(value,reaction);
-            fiber_yield();
-        }else{
-            loop_run_until(value,node);
-        }
+    if(fiber_current != NULL){
+        reaction_t *reaction = reaction_new(REACT_FIBER);
+        reaction->fiber = fiber_current;
+        promise_add_reaction(value,reaction);
+        fiber_yield();
+    }else if(promise->state == PROMISE_PENDING){
+        loop_run_until(value,node);
+    }else{
+        loop_drain(false);
     }
 
     if(promise->state == PROMISE_FULFILLED)
@@ -1076,12 +1088,20 @@ value_t *async_promise_construct(visitor_t *visitor, ast_t *node, value_t **args
         makeBuiltinBound("reject",&async_bound_reject,promise),
     };
 
+    // Une erreur saute par-dessus visitor_call : la portée et les temporaires reviennent ici.
+    scope_t *scope = visitor->scope;
+    size_t mark = gc_temp_mark();
+
     try_frame_t frame;
     error_try_push(&frame);
     if(setjmp(frame.jump) == 0){
         visitor_call(visitor,node,args[0],functions,2);
         error_try_pop(&frame);
     }else{
+        visitor->scope = scope;
+        visitor->signal = SIGNAL_NONE;
+        gc_temp_reset(mark);
+        gc_temp_push(promise);
         promise_reject(promise,frame.error);
     }
     return promise;
