@@ -624,7 +624,8 @@ static inline double modulo(double a, double b){
     if(a > -MODULO_INT_MAX && a < MODULO_INT_MAX && b > -MODULO_INT_MAX && b < MODULO_INT_MAX){
         int64_t ia = (int64_t)a, ib = (int64_t)b;
         if((double)ia == a && (double)ib == b){
-            int64_t r = ia % ib;
+            // La division 32 bits est plusieurs fois plus rapide que la 64 bits.
+            int64_t r = ia == (int32_t)ia && ib == (int32_t)ib && ib != -1 ? (int32_t)ia % (int32_t)ib : ia % ib;
             if(r == 0 && signbit(a))
                 return -0.0;
             return (double)r;
