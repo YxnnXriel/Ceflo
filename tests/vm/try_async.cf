@@ -1,0 +1,173 @@
+// try/catch/finally et async dans la VM : sorties de blocs, fermetures, fibres suspendues
+// return, break et continue qui traversent des finally
+func f(x) {
+    try {
+        if x == 1 { return "corps" }
+        throw "erreur " + x
+    } catch e {
+        if x == 2 { return "catch " + e }
+        println("dans le catch : ", e)
+    } finally {
+        println("finally de ", x)
+    }
+    return "fin"
+}
+println(f(1))
+println(f(2))
+println(f(3))
+
+func g() {
+    try {
+        return 1
+    } finally {
+        return 2
+    }
+}
+println(g())
+
+func h() {
+    try {
+        throw "perdue"
+    } finally {
+        return "le finally gagne"
+    }
+}
+println(h())
+
+for var i = 0; i < 5; i += 1 {
+    try {
+        if i == 1 { continue }
+        if i == 3 { break }
+        println("tour ", i)
+    } finally {
+        println("finally tour ", i)
+    }
+}
+
+var k = 0
+while k < 3 {
+    k += 1
+    try {
+        try {
+            if k == 2 { continue }
+            throw "k=" + k
+        } finally {
+            println("interne ", k)
+        }
+    } catch e {
+        println("externe ", e)
+    }
+}
+
+// erreur dans un catch, avec finally
+try {
+    try {
+        throw "a"
+    } catch e {
+        throw e + "b"
+    } finally {
+        println("finally ab")
+    }
+} catch e2 {
+    println("rattrapé ", e2)
+}
+
+// erreurs de la VM rattrapées
+try {
+    var l = [1]
+    println(l[5])
+} catch e {
+    println(e.message, " ligne ", e.ligne)
+}
+func rec(n) { return rec(n + 1) }
+try { rec(0) } catch e { println("récursion : ", e.message) }
+
+// try dans une boucle avec des locales
+for var i = 0; i < 3; i += 1 {
+    var a = i * 10
+    try {
+        var b = a + 1
+        if i == 1 { throw b }
+        println("ok ", b)
+    } catch e {
+        var c = e + 100
+        println("catch ", c)
+    }
+}
+
+// fermetures capturées dans un try
+var fs = []
+for var i = 0; i < 3; i += 1 {
+    try {
+        var v = i
+        fs.append(lfunc() { return v })
+        throw v
+    } catch e {
+        fs.append(lfunc() { return e })
+    }
+}
+for var f2 in fs { print(f2(), " ") }
+println("")
+
+// async et try
+async func lente(x) {
+    await sleep(1)
+    if x < 0 { throw "négatif" }
+    return x
+}
+async func appel() {
+    var total = 0
+    for var i = -1; i < 3; i += 1 {
+        try {
+            total += await lente(i)
+        } catch e {
+            println("async catch ", e)
+        } finally {
+            println("async finally ", i)
+        }
+    }
+    return total
+}
+println(await appel())
+
+async func boucle() {
+    for var i = 0; i < 4; i += 1 {
+        try {
+            await sleep(1)
+            if i == 2 { return "retour à " + i }
+        } finally {
+            await sleep(1)
+            println("finally asynchrone ", i)
+        }
+    }
+}
+println(await boucle())
+
+// await dans un catch
+async func dans_catch() {
+    try {
+        await lente(-1)
+    } catch e {
+        var v = await lente(5)
+        return e + " puis " + v
+    }
+}
+println(await dans_catch())
+
+// fermeture sur une variable d'une fonction async suspendue
+async func compteur() {
+    var n = 0
+    var inc = lfunc() { n += 1; return n }
+    await sleep(1)
+    inc()
+    await sleep(1)
+    return inc()
+}
+println(await compteur())
+
+// une fonction async appelée depuis une méthode de liste (frontière C)
+async func dbl(x) { await sleep(1); return x * 2 }
+var ps = []
+for var i = 0; i < 3; i += 1 { ps.append(dbl(i)) }
+println(await Promise.all(ps))
+println(await Promise.race([sleep(20).then(lfunc() { return "lente" }), dbl(21)]))

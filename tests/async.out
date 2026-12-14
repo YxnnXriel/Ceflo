@@ -37,7 +37,7 @@ intervalle : 3
 true
 compteur : 5
 lfunc!
-Promise 4
+pending 4
 332833500
 [ { "code" : 0 , "sortie" : "un
 " } , { "code" : 3 , "sortie" : "deux
