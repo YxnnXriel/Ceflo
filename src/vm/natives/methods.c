@@ -5,6 +5,7 @@
 
 #include "ceflo.h"
 #include "str.h"
+#include "methods.h"
 
 /*
     Les méthodes de list, map, str et enum : `liste.append(x)`, `t.keys()`...
@@ -266,6 +267,7 @@ static const method_t Method_List[] = {
     {"length",&method_list_lenght},
     {"print",&method_list_print},
     {"filter",&method_list_filter},
+    {"join",&method_list_join},
     {NULL,NULL},
 };
 
@@ -291,11 +293,34 @@ static const method_t Method_Str[] = {
     {"length",&method_str_lenght},
     {"format",&method_str_format},
     {"split",&method_str_split},
+    {"upper",&method_str_upper},
+    {"lower",&method_str_lower},
+    {"trim",&method_str_trim},
+    {"trimStart",&method_str_trimStart},
+    {"trimEnd",&method_str_trimEnd},
+    {"replace",&method_str_replace},
+    {"contains",&method_str_contains},
+    {"indexOf",&method_str_indexOf},
+    {"lastIndexOf",&method_str_lastIndexOf},
+    {"count",&method_str_count},
+    {"startsWith",&method_str_startsWith},
+    {"endsWith",&method_str_endsWith},
+    {"slice",&method_str_slice},
+    {"substring",&method_str_slice},
+    {"repeat",&method_str_repeat},
+    {"reverse",&method_str_reverse},
+    {"padStart",&method_str_padStart},
+    {"padEnd",&method_str_padEnd},
+    {"isEmpty",&method_str_isEmpty},
+    {"charCount",&method_str_charCount},
+    {"chars",&method_str_chars},
+    {"charAt",&method_str_charAt},
+    {"charSlice",&method_str_charSlice},
     {NULL,NULL},
 };
 
 // Le hash de chaque nom, calculé une fois : une méthode se trouve sans strcmp.
-#define METHODS_MAX 16
+#define METHODS_MAX 32
 
 typedef struct{
     const method_t *methods;

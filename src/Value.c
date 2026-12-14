@@ -7,6 +7,7 @@
 #include "include/Value.h"
 #include "include/visitor.h"
 #include "include/error.h"
+#include "include/str_methods.h"
 
 //                          ===================================== $CREATION ==============================================
 
@@ -731,6 +732,7 @@ static const method_t attr_value_list[] = {
     {"length",&value_List_lenght},
     {"print",&value_List_print},
     {"filter",&value_List_filter},
+    {"join",&List_join},
     {NULL,NULL},
 };
 
@@ -756,6 +758,29 @@ static const method_t attr_value_str[] = {
     {"length",&value_Str_lenght},
     {"format",&value_Str_format},
     {"split",&value_Str_split},
+    {"upper",&Str_upper},
+    {"lower",&Str_lower},
+    {"trim",&Str_trim},
+    {"trimStart",&Str_trimStart},
+    {"trimEnd",&Str_trimEnd},
+    {"replace",&Str_replace},
+    {"contains",&Str_contains},
+    {"indexOf",&Str_indexOf},
+    {"lastIndexOf",&Str_lastIndexOf},
+    {"count",&Str_count},
+    {"startsWith",&Str_startsWith},
+    {"endsWith",&Str_endsWith},
+    {"slice",&Str_slice},
+    {"substring",&Str_slice},
+    {"repeat",&Str_repeat},
+    {"reverse",&Str_reverse},
+    {"padStart",&Str_padStart},
+    {"padEnd",&Str_padEnd},
+    {"isEmpty",&Str_isEmpty},
+    {"charCount",&Str_charCount},
+    {"chars",&Str_chars},
+    {"charAt",&Str_charAt},
+    {"charSlice",&Str_charSlice},
     {NULL,NULL},
 };
 

@@ -1,0 +1,2 @@
+// attendu: erreur: `contains` attend un argument de type str, pas number
+println("abc".contains(1))

@@ -2,7 +2,7 @@ CC = gcc
 EXEC = Ceflo
 
 # Le lexer, le parser et l'AST : communs aux deux interpréteurs.
-FRONT = $(addprefix src/,lexer.c parser.c ast.c token.c error.c str.c list.c common.c)
+FRONT = $(addprefix src/,lexer.c parser.c ast.c token.c error.c str.c text.c list.c common.c)
 # La machine virtuelle : le bytecode, le compilateur et les natives.
 VM_SRC = $(wildcard src/vm/*.c src/vm/natives/*.c)
 # L'ancien interpréteur, qui parcourt l'AST. Il sert de référence pendant la

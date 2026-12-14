@@ -1,0 +1,2 @@
+// attendu: erreur: `trim` prend 0 argument(s), mais en reçoit 1
+println(" a ".trim(" "))

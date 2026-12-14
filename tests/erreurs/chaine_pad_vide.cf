@@ -1,0 +1,2 @@
+// attendu: erreur: `padStart` : le remplissage ne peut pas être vide
+println("a".padStart(5, ""))

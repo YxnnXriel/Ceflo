@@ -1,0 +1,2 @@
+// attendu: erreur: `replace` : le texte à remplacer ne peut pas être vide
+println("abc".replace("", "x"))

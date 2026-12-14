@@ -1,0 +1,21 @@
+// join appelle __str__, qui crée des objets et peut déclencher le GC.
+var liste = []
+struct Bavard {
+    var n
+    func __init__(valeur){ n = valeur }
+    func __str__(){
+        var morceaux = []
+        for var i = 0; i < 50; i += 1 { morceaux.append("x" * 20 + i) }
+        liste.append(n)
+        return ("<" + n + ">").padStart(6, "·")
+    }
+}
+var objets = []
+for var i = 0; i < 30; i += 1 { objets.append(new Bavard(i)) }
+var sep = ", ".repeat(1)
+var texte = objets.join(sep)
+println(texte.charCount(), " ", texte.length(), " ", liste.lenght())
+println(texte.slice(0, 30))
+liste = []
+println([new Bavard(1), "a", 'b'].join('|'), " ", liste)
+println("été".chars().join("-").upper().reverse())

@@ -1,0 +1,2 @@
+// attendu: erreur: `repeat` : le nombre de répétitions ne peut pas être négatif
+println("ab".repeat(-2))
