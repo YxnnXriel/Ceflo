@@ -124,7 +124,43 @@ value_t *makeGeneric(void *x){
     return value;
 }
 
+value_t *makeBuiltinBound(const char *name, ceflo_func_t function, value_t *bound){
+    value_t *value = makeBuiltin(name,function);
+    value->as.builtinValue.bound = bound;
+    return value;
+}
+
+value_t *makeNative(const native_class_t *klass, void *data){
+    value_t *value = newValue(NATIVE);
+    value->as.nativeValue.klass = klass;
+    value->as.nativeValue.data = data;
+    return value;
+}
+
+#define MAX_CLASSES 32
+static const native_class_t *classes[MAX_CLASSES];
+static int class_count;
+
+void Value_register_class(const native_class_t *klass){
+    for(int i = 0; i < class_count; i++){
+        if(classes[i] == klass)
+            return;
+    }
+    if(class_count < MAX_CLASSES)
+        classes[class_count++] = klass;
+}
+
+const native_class_t *Value_find_class(const char *name){
+    for(int i = 0; i < class_count; i++){
+        if(strcmp(classes[i]->name,name) == 0)
+            return classes[i];
+    }
+    return NULL;
+}
+
 void freeValue(value_t *value){
+    if(value->type == NATIVE && value->as.nativeValue.klass->destroy != NULL)
+        value->as.nativeValue.klass->destroy(value->as.nativeValue.data);
     if(value->type == STRING)
         String_free(AS_STRING(value));
     if(value->type == LIST)
@@ -314,6 +350,7 @@ const char *Value_type_name(value_t *value){
         case ENUM: return "enum";
         case ENUM_VALUE: return value->as.enumItem.owner->as.enumValue.definition->struct_definition_name;
         case GENERIC: return "generic";
+        case NATIVE: return value->as.nativeValue.klass->name;
     }
     return "?";
 }
@@ -356,6 +393,40 @@ static void Value_object_to_buffer(struct VISITOR_STRUCT *visitor, buffer_t *buf
     }
 
     Value_to_buffer(visitor,buffer,visitor_call(visitor,NULL,method->value,NULL,0));
+}
+
+/*
+    Les valeurs en cours d'affichage, pour remettre leur drapeau `printing` à zéro
+    si une erreur rattrapée par `try` interrompt l'affichage.
+*/
+static value_t **printing_stack;
+static int printing_size;
+static int printing_capacity;
+
+static void Value_printing_push(value_t *value){
+    if(printing_size == printing_capacity){
+        printing_capacity = printing_capacity == 0 ? 16 : printing_capacity * 2;
+        printing_stack = ceflo_realloc(printing_stack,(size_t)printing_capacity * sizeof(value_t*));
+    }
+    printing_stack[printing_size++] = value;
+    value->gc.printing = true;
+}
+
+static void Value_printing_pop(value_t *value){
+    value->gc.printing = false;
+    if(printing_size > 0)
+        printing_size -= 1;
+}
+
+void Value_printing_reset(void){
+    while(printing_size > 0)
+        printing_stack[--printing_size]->gc.printing = false;
+}
+
+void Value_printing_free(void){
+    free(printing_stack);
+    printing_stack = NULL;
+    printing_size = printing_capacity = 0;
 }
 
 // Dans une liste, on distingue "1" de 1 : les chaînes gardent leurs guillemets.
@@ -429,14 +500,14 @@ void Value_to_buffer(struct VISITOR_STRUCT *visitor, buffer_t *buffer, value_t *
             }
             if(ceflo_stack_exceeded())
                 visitor_error(NULL,"valeur trop profonde pour être affichée");
-            value->gc.printing = true;
+            Value_printing_push(value);
             if(value->type == LIST)
                 Value_list_to_buffer(visitor,buffer,value);
             else if(value->type == MAP)
                 Value_map_to_buffer(visitor,buffer,value);
             else
                 Value_object_to_buffer(visitor,buffer,value);
-            value->gc.printing = false;
+            Value_printing_pop(value);
             break;
         case FUNCTION:
             Buffer_Append_Str(buffer,"<func ");
@@ -466,13 +537,24 @@ void Value_to_buffer(struct VISITOR_STRUCT *visitor, buffer_t *buffer, value_t *
         case GENERIC:
             Buffer_Append_Str(buffer,"<generic>");
             break;
+        case NATIVE:
+            if(value->as.nativeValue.klass->to_buffer != NULL){
+                value->as.nativeValue.klass->to_buffer(visitor,buffer,value);
+            }else{
+                Buffer_Append_Char(buffer,'<');
+                Buffer_Append_Str(buffer,value->as.nativeValue.klass->name);
+                Buffer_Append_Char(buffer,'>');
+            }
+            break;
     }
 }
 
 void Value_print(struct VISITOR_STRUCT *visitor, FILE *file, value_t *value){
     buffer_t buffer;
     newBuffer(&buffer);
+    error_hold(&buffer,error_release_buffer);
     Value_to_buffer(visitor,&buffer,value);
+    error_drop(&buffer);
     fwrite(buffer.data,1,buffer.size,file);
     Buffer_Free(&buffer);
 }
@@ -483,7 +565,9 @@ value_t *Value_to_string(struct VISITOR_STRUCT *visitor, value_t *value){
 
     buffer_t buffer;
     newBuffer(&buffer);
+    error_hold(&buffer,error_release_buffer);
     Value_to_buffer(visitor,&buffer,value);
+    error_drop(&buffer);
     value_t *string = makeStringLenght(buffer.data,(int)buffer.size);
     Buffer_Free(&buffer);
     return string;
@@ -500,11 +584,15 @@ void Value_check_args(ast_t *node, const char *name, int argc, int expected){
 
 void Value_check_type(ast_t *node, const char *name, value_t *value, type_ceflo expected){
     static const char *names[] = {
-        "none","bool","char","number","str","list","map","object","func","func","struct","enum","enum","generic"
+        "none","bool","char","number","str","list","map","object","func","func","struct","enum","enum","generic","native"
     };
 
     if(value->type != expected)
         visitor_error(node,"`%s` attend un argument de type %s, pas %s",name,names[expected],Value_type_name(value));
+}
+
+void Value_check_text(ast_t *node, const char *name, value_t *value){
+    Value_check_type(node,name,value,STRING);
 }
 
 static int Value_check_index(ast_t *node, const char *name, value_t *index){
@@ -666,13 +754,12 @@ static value_t *value_Str_format(struct VISITOR_STRUCT *visitor, ast_t *node, va
 
     buffer_t buffer;
     newBuffer(&buffer);
+    error_hold(&buffer,error_release_buffer);
 
     for(int i = 0; i < str->lenght; i++){
         if(str->str[i] == '{' && i + 1 < str->lenght && str->str[i + 1] == '}'){
-            if(used >= argc){
-                Buffer_Free(&buffer);
+            if(used >= argc)
                 visitor_error(node,"`format` : il y a plus de {} que d'arguments (%d)",argc);
-            }
             Value_to_buffer(visitor,&buffer,args[used]);
             used += 1;
             i += 1;
@@ -680,6 +767,7 @@ static value_t *value_Str_format(struct VISITOR_STRUCT *visitor, ast_t *node, va
             Buffer_Append_Char(&buffer,str->str[i]);
         }
     }
+    error_drop(&buffer);
 
     value_t *result = makeStringLenght(buffer.data,(int)buffer.size);
     Buffer_Free(&buffer);
@@ -770,7 +858,14 @@ value_t *Value_call_method(struct VISITOR_STRUCT *visitor, ast_t *node, value_t 
         methods = attr_value_enum;
     else if(self->type == STRING)
         methods = attr_value_str;
-    else
+    else if(self->type == NATIVE){
+        const native_method_t *native = self->as.nativeValue.klass->methods;
+        for(; native != NULL && native->name != NULL; native++){
+            if(strcmp(native->name,name) == 0)
+                return native->func(visitor,node,self,args,argc);
+        }
+        return NULL;
+    }else
         return NULL;
 
     for(; methods->name != NULL; methods++){

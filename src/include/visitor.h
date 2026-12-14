@@ -25,6 +25,7 @@
         scope_t *builtins;         // println, input... le parent de chaque fichier
         visitor_signal signal;
         value_t *return_value;
+        value_t *bound;            // la valeur attachée à la fonction native appelée
     }visitor_t;
 
     // Exécute un fichier source avec les arguments donnés au script.
@@ -37,6 +38,9 @@
 
     // Appelle une fonction CeFlo ou native. `node` situe les erreurs (peut être NULL).
     value_t *visitor_call(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc);
+
+    // Appelle une fonction CeFlo sans tenir compte de `async` : le corps s'exécute ici.
+    value_t *visitor_call_body(visitor_t *visitor, ast_t *node, value_t *function, value_t **args, int argc);
 
     // new Nom(args)
     value_t *visitor_new_object(visitor_t *visitor, ast_t *node, value_t *structure, value_t **args, int argc);

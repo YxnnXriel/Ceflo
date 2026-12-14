@@ -145,6 +145,12 @@ static TokenEnum lexer_precise_id(const char *chaine){
         {"new",TOKEN_NEW},
         {"continue",TOKEN_CONTINUE},
         {"break",TOKEN_BREAK},
+        {"async",TOKEN_ASYNC},
+        {"await",TOKEN_AWAIT},
+        {"try",TOKEN_TRY},
+        {"catch",TOKEN_CATCH},
+        {"finally",TOKEN_FINALLY},
+        {"throw",TOKEN_THROW},
     };
 
     for(size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++){

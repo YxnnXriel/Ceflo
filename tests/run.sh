@@ -70,7 +70,8 @@ for script in *.cf; do
     expected=$(head -n 1 "$script" | sed 's|^// attendu: ||')
     ceflo "$script" < /dev/null > "$TMP/out" 2> "$TMP/err"
     code=$?
-    actual=$(head -n 1 "$TMP/err")
+    # AddressSanitizer prévient qu'il connaît mal swapcontext : ce n'est pas l'erreur du script.
+    actual=$(grep -v "WARNING: ASan doesn't fully support makecontext/swapcontext" "$TMP/err" | head -n 1)
 
     # Le début du message suffit : la fin peut venir du système.
     case $actual in
