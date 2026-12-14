@@ -756,7 +756,7 @@ static Value vm_run(VM *vm, int base){
             LABEL(OP_SET_LOCAL_POP), LABEL(OP_ADD_LOCAL), LABEL(OP_GET_SELF_FIELD), LABEL(OP_SET_SELF_FIELD),
             LABEL(OP_GET_LOCAL_OWN), LABEL(OP_GET_GLOBAL_OWN), LABEL(OP_APPEND),
             LABEL(OP_GET_LOCAL2), LABEL(OP_GET_LOCAL_CONSTANT), LABEL(OP_SET_GLOBAL_POP),
-            LABEL(OP_LESS_JUMP), LABEL(OP_LESS_EQUAL_JUMP), LABEL(OP_GREATER_JUMP),
+            LABEL(OP_LESS_LOCALS_JUMP), LABEL(OP_LESS_LOCAL_CONSTANT_JUMP), LABEL(OP_LESS_JUMP), LABEL(OP_LESS_EQUAL_JUMP), LABEL(OP_GREATER_JUMP),
             LABEL(OP_GREATER_EQUAL_JUMP), LABEL(OP_EQUAL_JUMP), LABEL(OP_NOT_EQUAL_JUMP),
         };
         #define CASE(op) L_##op
@@ -1249,6 +1249,24 @@ static Value vm_run(VM *vm, int base){
             ip += distance;                                             \
     }while(0)
 
+    // `i < n` et `i < 100` sans passer par la pile.
+    #define LESS_JUMP_WITH(get_b) do{                                   \
+        Value a = slots[READ_BYTE()];                                   \
+        Value b = get_b;                                                \
+        int distance = READ_SHORT();                                    \
+        bool truth;                                                     \
+        if(IS_NUMBER(a) && IS_NUMBER(b)){                               \
+            truth = AS_NUMBER(a) < AS_NUMBER(b);                        \
+        }else{                                                          \
+            SYNC();                                                     \
+            Value r = vm_binary(vm,OP_LESS,a,b);                        \
+            truth = IS_BOOL(r) ? AS_BOOL(r) : value_is_true(r);         \
+        }                                                               \
+        if(!truth)                                                      \
+            ip += distance;                                             \
+    }while(0)
+    CASE(OP_LESS_LOCALS_JUMP): LESS_JUMP_WITH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_LESS_LOCAL_CONSTANT_JUMP): LESS_JUMP_WITH(READ_CONSTANT()); NEXT();
     CASE(OP_LESS_JUMP): COMPARE_JUMP(OP_LESS,NUM_A < NUM_B); NEXT();
     CASE(OP_LESS_EQUAL_JUMP): COMPARE_JUMP(OP_LESS_EQUAL,NUM_A <= NUM_B); NEXT();
     CASE(OP_GREATER_JUMP): COMPARE_JUMP(OP_GREATER,NUM_A > NUM_B); NEXT();

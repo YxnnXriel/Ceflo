@@ -1012,6 +1012,26 @@ static void compile_condition(Compiler *c, ast_t *node, JumpList *false_jumps){
         compile_condition(c,node->right,false_jumps);
         return;
     }
+    if(node->type == AST_BINOP && node->op == TOKEN_INF && node->left->type == AST_VARIABLE){
+        Name name = resolve_name(c,node->left->variable_name,node->left);
+        if(name.kind == NAME_LOCAL && node->right->type == AST_NUMBER){
+            emit_op_u8(c,OP_LESS_LOCAL_CONSTANT_JUMP,name.index,node->left);
+            emit_u16(c,make_constant(c,constant_of(c,node->right),node->right),node->right);
+            jump_list_add(false_jumps,current_chunk(c)->count);
+            emit_u16(c,0xFFFF,node);
+            return;
+        }
+        if(name.kind == NAME_LOCAL && node->right->type == AST_VARIABLE){
+            Name other = resolve_name(c,node->right->variable_name,node->right);
+            if(other.kind == NAME_LOCAL){
+                emit_op_u8(c,OP_LESS_LOCALS_JUMP,name.index,node->left);
+                emit_byte(c,(uint8_t)other.index,node->right);
+                jump_list_add(false_jumps,current_chunk(c)->count);
+                emit_u16(c,0xFFFF,node);
+                return;
+            }
+        }
+    }
     if(node->type == AST_BINOP && compare_jump_op(node->op) != OP_COUNT){
         compile_operands(c,node->left,node->right);
         jump_list_add(false_jumps,emit_jump(c,compare_jump_op(node->op),node));

@@ -138,6 +138,8 @@
         OP_GET_LOCAL_CONSTANT,  // u8 slot, u16 k   [] -> [slots[slot] constants[k]]
         OP_SET_GLOBAL_POP,  // u16 i           [a] -> []           OP_SET_GLOBAL puis OP_POP
         // Une comparaison suivie de OP_JUMP_IF_FALSE : ip += d si elle est fausse.
+        OP_LESS_LOCALS_JUMP,        // u8 a, u8 b, u16 d   saute si non slots[a] < slots[b]
+        OP_LESS_LOCAL_CONSTANT_JUMP,// u8 a, u16 k, u16 d  saute si non slots[a] < constants[k]
         OP_LESS_JUMP,       // u16 d           [a b] -> []
         OP_LESS_EQUAL_JUMP,
         OP_GREATER_JUMP,
