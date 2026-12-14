@@ -111,6 +111,7 @@ ObjFunction *function_new(VM *vm, ObjModule *module){
     function->param_types = NULL;
     function->return_type = (TypeRef){TYPE_ANY,NULL};
     function->is_method = false;
+    function->is_async = false;
     return function;
 }
 
@@ -275,4 +276,14 @@ ObjGeneric *generic_new(VM *vm, void *pointer){
     ObjGeneric *generic = ALLOCATE_OBJ(vm,ObjGeneric,OBJ_GENERIC);
     generic->pointer = pointer;
     return generic;
+}
+
+ObjPromise *promise_new(VM *vm){
+    ObjPromise *promise = ALLOCATE_OBJ(vm,ObjPromise,OBJ_PROMISE);
+    promise->state = PROMISE_PENDING;
+    promise->value = NONE_VAL;
+    promise->first = promise->last = NULL;
+    promise->handled = false;
+    promise->locked = false;
+    return promise;
 }

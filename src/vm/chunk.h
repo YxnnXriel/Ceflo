@@ -125,6 +125,15 @@
         OP_GET_SELF_FIELD,  // u8 i            [] -> [self.fields[i]]   dans une méthode : self est slots[0]
         OP_SET_SELF_FIELD,  // u8 i            [v] -> []           sans vérification : le compilateur s'en charge
 
+        // ======== exceptions et asynchrone ========
+        OP_TRY,             // u16 d           [] -> []            ouvre un bloc try : une erreur saute à ip + d,
+                            //                                     la pile revenue à cet instant, l'erreur posée dessus
+        OP_END_TRY,         //                 [] -> []            ferme le dernier bloc try
+        OP_THROW,           //                 [v] -> (lance v)
+        OP_AWAIT,           //                 [v] -> [résultat]   suspend la fibre, ou fait tourner la boucle
+        OP_RETURN_ASYNC,    //                 [a] -> règle la promesse de la fibre avec a
+        OP_NAMESPACE,       //                 [module] -> [map]   `import os` : les noms publiés, dans un map
+
         OP_COUNT,
     }OpCode;
 

@@ -6,6 +6,11 @@
 #include "ceflo.h"
 #include "str.h"
 
+static void core_release_buffer(VM *vm, void *pointer){
+    (void)vm;
+    Buffer_Free(pointer);
+}
+
 // Écrit le texte d'une valeur, comme println. Une chaîne s'écrit sans copie.
 static void core_write(VM *vm, FILE *file, Value value){
     if(IS_STRING(value)){
@@ -15,7 +20,9 @@ static void core_write(VM *vm, FILE *file, Value value){
 
     buffer_t buffer;
     newBuffer(&buffer);
+    vm_hold(vm,core_release_buffer,&buffer);     // un __str__ peut lancer une erreur
     vm_value_to_buffer(vm,&buffer,value);
+    vm_drop(vm);
     fwrite(buffer.data,1,buffer.size,file);
     Buffer_Free(&buffer);
 }

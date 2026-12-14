@@ -27,6 +27,7 @@
 #include "memory.h"
 #include "natives.h"
 #include "error.h"
+#include "async.h"
 
 // Défini dans module.c : les instructions OP_IMPORT*, OP_EXPORT.
 Value module_import(VM *vm, ObjString *path);
@@ -34,6 +35,7 @@ void module_import_name(VM *vm, ObjModule *into, ObjModule *from, ObjString *nam
 Value module_import_value(VM *vm, ObjModule *from, ObjString *name);
 void module_import_all(VM *vm, ObjModule *into, ObjModule *from);
 void module_export(VM *vm, ObjModule *module, ObjString *name);
+Value module_namespace(VM *vm, ObjModule *module);
 
 #define TOO_DEEP "trop d'appels imbriqués : la récursion ne s'arrête peut-être jamais"
 
@@ -53,12 +55,6 @@ ast_t *vm_current_node(VM *vm){
     return frame_node(&vm->frames[vm->frame_count - 1]);
 }
 
-void vm_error(VM *vm, const char *format, ...){
-    va_list args;
-    va_start(args,format);
-    error_node_v(vm_current_node(vm),format,args);
-}
-
 // Dans la VM, visitor_error ne sert qu'aux erreurs de compilation : elles arrêtent le programme.
 void visitor_error(const ast_t *node, const char *format, ...){
     va_list args;
@@ -66,10 +62,160 @@ void visitor_error(const ast_t *node, const char *format, ...){
     error_node_v(node,format,args);
 }
 
-static _Noreturn __attribute__((format(printf,2,3))) void error_at(ast_t *node, const char *format, ...){
+static void map_set_name(VM *vm, ObjMap *map, const char *name, Value value){
+    map_set(vm,map,OBJ_VAL(string_from(vm,name)),value);
+}
+
+// Une erreur du programme devient un map : { message, fichier, ligne, colonne }.
+static Value error_map(VM *vm, ast_t *node, const char *message){
+    ObjMap *error = map_new(vm);
+    map_set_name(vm,error,"message",OBJ_VAL(string_new(vm,message,(int)strlen(message))));
+    if(node != NULL && node->file != NULL){
+        map_set_name(vm,error,"fichier",OBJ_VAL(string_new(vm,node->file,(int)strlen(node->file))));
+        map_set_name(vm,error,"ligne",NUMBER_VAL(node->line));
+        map_set_name(vm,error,"colonne",NUMBER_VAL(node->colone));
+    }
+    return OBJ_VAL(error);
+}
+
+static _Noreturn void error_v(VM *vm, ast_t *node, const char *format, va_list args){
+    // Personne pour la rattraper : le message s'affiche exactement comme avant.
+    if(vm->handler_count == 0)
+        error_node_v(node,format,args);
+
+    char text[1024];
+    vsnprintf(text,sizeof(text),format,args);
+    va_end(args);
+    vm_throw(vm,error_map(vm,node,text));
+}
+
+void vm_error(VM *vm, const char *format, ...){
     va_list args;
     va_start(args,format);
-    error_node_v(node,format,args);
+    error_v(vm,vm_current_node(vm),format,args);
+}
+
+void vm_error_at(VM *vm, ast_t *node, const char *format, ...){
+    va_list args;
+    va_start(args,format);
+    error_v(vm,node,format,args);
+}
+
+#define error_at(node,...) vm_error_at(vm,(node),__VA_ARGS__)
+
+static Value map_get_name(VM *vm, Value map, const char *name){
+    Value value;
+    if(IS_MAP(map) && map_get(AS_MAP(map),OBJ_VAL(string_from(vm,name)),&value))
+        return value;
+    return UNDEFINED_VAL;
+}
+
+void vm_fatal_value(VM *vm, ast_t *node, Value value){
+    const char *file = node != NULL ? node->file : NULL;
+    int line = node != NULL ? node->line : 0;
+    int colone = node != NULL ? node->colone : 0;
+
+    // Une erreur relancée garde l'endroit où elle est née.
+    Value where = map_get_name(vm,value,"fichier");
+    Value at_line = map_get_name(vm,value,"ligne");
+    Value at_colone = map_get_name(vm,value,"colonne");
+    if(IS_STRING(where) && IS_NUMBER(at_line)){
+        const char *known = error_known_file(AS_CSTRING(where));
+        file = known != NULL ? known : AS_CSTRING(where);
+        line = (int)AS_NUMBER(at_line);
+        colone = IS_NUMBER(at_colone) ? (int)AS_NUMBER(at_colone) : 1;
+    }
+
+    Value message = map_get_name(vm,value,"message");
+    if(!IS_UNDEFINED(message))
+        value = message;
+    vm_push(vm,value);
+    ObjString *text = vm_to_string(vm,value);
+    error_print_header("erreur",file,line,colone,text->chars);
+    exit(1);
+}
+
+//                          ===================================== $RATTRAPAGE ==============================================
+
+
+static void close_upvalues(VM *vm, Value *last);
+
+static Handler *handler_push(VM *vm, HandlerKind kind){
+    if(vm->handler_count == vm->handler_capacity){
+        vm->handler_capacity = vm->handler_capacity == 0 ? 16 : vm->handler_capacity * 2;
+        vm->handlers = ceflo_realloc(vm->handlers,sizeof(Handler) * (size_t)vm->handler_capacity);
+    }
+    Handler *handler = &vm->handlers[vm->handler_count++];
+    handler->kind = kind;
+    handler->frame_count = vm->frame_count;
+    handler->stack_index = (int)(vm->stack_top - vm->stack);
+    handler->catch_ip = NULL;
+    handler->run_depth = vm->run_depth;
+    handler->root_count = vm->root_count;
+    handler->hold_count = vm->hold_count;
+    handler->jump = NULL;
+    handler->fiber = NULL;
+    return handler;
+}
+
+void vm_hold(VM *vm, void (*release)(VM *vm, void *pointer), void *pointer){
+    if(vm->hold_count == vm->hold_capacity){
+        vm->hold_capacity = vm->hold_capacity == 0 ? 16 : vm->hold_capacity * 2;
+        vm->holds = ceflo_realloc(vm->holds,sizeof(Hold) * (size_t)vm->hold_capacity);
+    }
+    vm->holds[vm->hold_count++] = (Hold){release,pointer};
+}
+
+void vm_drop(VM *vm){
+    vm->hold_count--;
+}
+
+// Ce que les natives traversées par l'erreur avaient confié : rendu, du plus récent au plus ancien.
+static void release_holds(VM *vm, int count){
+    while(vm->hold_count > count){
+        Hold *hold = &vm->holds[--vm->hold_count];
+        hold->release(vm,hold->pointer);
+    }
+}
+
+// La pile et les CallFrame reviennent à ce qu'ils étaient quand le Handler a été posé.
+static void unwind(VM *vm, Handler *handler){
+    Value *top = vm->stack + handler->stack_index;
+    close_upvalues(vm,top);
+    vm->frame_count = handler->frame_count;
+    vm->stack_top = top;
+}
+
+void vm_throw(VM *vm, Value value){
+    if(vm->handler_count == 0)
+        vm_fatal_value(vm,vm_current_node(vm),value);
+
+    Handler *handler = &vm->handlers[vm->handler_count - 1];
+    release_holds(vm,handler->hold_count);
+    vm->thrown = value;
+    vm->root_count = handler->root_count;
+    vm->run_depth = handler->run_depth;
+
+    if(handler->kind == HANDLER_C){
+        sigjmp_buf *jump = handler->jump;
+        unwind(vm,handler);
+        vm->handler_count--;
+        siglongjmp(*jump,1);
+    }
+    siglongjmp(*vm->run_jumps[handler->run_depth],1);
+}
+
+bool vm_try_call(VM *vm, Value function, int argc, Value *args, Value *result){
+    sigjmp_buf jump;
+    handler_push(vm,HANDLER_C)->jump = &jump;
+    if(sigsetjmp(jump,0) != 0){
+        *result = vm->thrown;
+        vm->thrown = NONE_VAL;
+        return false;
+    }
+    *result = vm_call(vm,function,argc,args);
+    vm->handler_count--;
+    return true;
 }
 
 // Un paramètre ou un retour faux se signale là où la fonction a été appelée.
@@ -154,6 +300,157 @@ static void close_upvalues(VM *vm, Value *last){
     }
 }
 
+//                          ===================================== $FIBRES ==============================================
+
+
+#define FIBER_MAX_DEPTH 1000    // des fonctions async qui s'appellent sans jamais attendre
+
+static Fiber *fiber_new(VM *vm, FiberKind kind, ObjPromise *promise){
+    Fiber *fiber = ceflo_alloc(sizeof(Fiber));
+    memset(fiber,0,sizeof(Fiber));
+    fiber->kind = kind;
+    fiber->state = FIBER_RUNNING;
+    fiber->promise = promise;
+    fiber->next_all = vm->fibers;
+    if(vm->fibers != NULL)
+        vm->fibers->previous_all = fiber;
+    vm->fibers = fiber;
+    return fiber;
+}
+
+static void fiber_destroy(VM *vm, Fiber *fiber){
+    if(fiber->previous_all != NULL)
+        fiber->previous_all->next_all = fiber->next_all;
+    else
+        vm->fibers = fiber->next_all;
+    if(fiber->next_all != NULL)
+        fiber->next_all->previous_all = fiber->previous_all;
+    free(fiber->frames);
+    free(fiber->values);
+    free(fiber->handlers);
+    free(fiber);
+}
+
+// La fibre se met à tourner : son Handler marque où commencent ses CallFrame et ses valeurs.
+static void fiber_enter(VM *vm, Fiber *fiber, int frame_count, Value *slots){
+    Handler *handler = handler_push(vm,HANDLER_FIBER);
+    handler->frame_count = frame_count;
+    handler->stack_index = (int)(slots - vm->stack);
+    handler->fiber = fiber;
+    fiber->handler = vm->handler_count - 1;
+    fiber->parent = vm->fiber;
+    fiber->state = FIBER_RUNNING;
+    vm->fiber = fiber;
+    vm->fiber_depth++;
+}
+
+// La fibre a fini : son Handler est retiré. Elle est libérée, sauf si un appel C l'attend (held).
+static void fiber_leave(VM *vm, Fiber *fiber, FiberState state){
+    vm->handler_count = fiber->handler;
+    vm->fiber = fiber->parent;
+    vm->fiber_depth--;
+    fiber->state = state;
+}
+
+static void fiber_finish(VM *vm, Fiber *fiber){
+    fiber_leave(vm,fiber,FIBER_DONE);
+    if(!fiber->held)
+        fiber_destroy(vm,fiber);
+}
+
+/*
+    `await` : ce qui appartient à la fibre quitte la pile. Ses CallFrame sont
+    au-dessus de handler->frame_count, ses valeurs au-dessus de
+    handler->stack_index ; les upvalues ouvertes qui pointent dans ces valeurs
+    forment le début de vm->open_upvalues (la liste va du haut vers le bas).
+*/
+static void fiber_suspend(VM *vm, Fiber *fiber){
+    Handler *handler = &vm->handlers[fiber->handler];
+    int frame_base = handler->frame_count;
+    int stack_base = handler->stack_index;
+    Value *values = vm->stack + stack_base;
+
+    fiber->frame_count = vm->frame_count - frame_base;
+    fiber->frames = ceflo_realloc(fiber->frames,sizeof(SavedFrame) * (size_t)(fiber->frame_count > 0 ? fiber->frame_count : 1));
+    for(int i = 0; i < fiber->frame_count; i++){
+        CallFrame *frame = &vm->frames[frame_base + i];
+        fiber->frames[i] = (SavedFrame){frame->closure,frame->ip,(int)(frame->slots - values)};
+    }
+
+    fiber->value_count = (int)(vm->stack_top - values);
+    fiber->values = ceflo_realloc(fiber->values,sizeof(Value) * (size_t)(fiber->value_count > 0 ? fiber->value_count : 1));
+    memcpy(fiber->values,values,sizeof(Value) * (size_t)fiber->value_count);
+
+    fiber->handler_count = vm->handler_count - fiber->handler - 1;
+    fiber->handlers = ceflo_realloc(fiber->handlers,sizeof(Handler) * (size_t)(fiber->handler_count > 0 ? fiber->handler_count : 1));
+    for(int i = 0; i < fiber->handler_count; i++){
+        Handler saved = vm->handlers[fiber->handler + 1 + i];
+        saved.frame_count -= frame_base;
+        saved.stack_index -= stack_base;
+        fiber->handlers[i] = saved;
+    }
+
+    ObjUpvalue *last = NULL;
+    for(ObjUpvalue *upvalue = vm->open_upvalues; upvalue != NULL && upvalue->location >= values; upvalue = upvalue->next){
+        upvalue->location = fiber->values + (upvalue->location - values);
+        last = upvalue;
+    }
+    if(last != NULL){
+        fiber->upvalues = vm->open_upvalues;
+        vm->open_upvalues = last->next;
+        last->next = NULL;
+    }else{
+        fiber->upvalues = NULL;
+    }
+
+    vm->frame_count = frame_base;
+    vm->stack_top = values;
+    fiber_leave(vm,fiber,FIBER_SUSPENDED);
+}
+
+// Remet la fibre en haut de la pile ; le vm_run qui la reprend commence à frame_base.
+static int fiber_restore(VM *vm, Fiber *fiber){
+    if(vm->frame_count + fiber->frame_count >= FRAMES_MAX ||
+       vm->stack_top - vm->stack + fiber->value_count > STACK_MAX - 512)
+        vm_error(vm,TOO_DEEP);
+
+    int frame_base = vm->frame_count;
+    Value *values = vm->stack_top;
+    memcpy(values,fiber->values,sizeof(Value) * (size_t)fiber->value_count);
+    vm->stack_top = values + fiber->value_count;
+
+    for(int i = 0; i < fiber->frame_count; i++){
+        CallFrame *frame = &vm->frames[vm->frame_count++];
+        frame->closure = fiber->frames[i].closure;
+        frame->ip = fiber->frames[i].ip;
+        frame->slots = values + fiber->frames[i].slot;
+    }
+
+    if(fiber->upvalues != NULL){
+        ObjUpvalue *last = NULL;
+        for(ObjUpvalue *upvalue = fiber->upvalues; upvalue != NULL; upvalue = upvalue->next){
+            upvalue->location = values + (upvalue->location - fiber->values);
+            last = upvalue;
+        }
+        last->next = vm->open_upvalues;
+        vm->open_upvalues = fiber->upvalues;
+        fiber->upvalues = NULL;
+    }
+
+    fiber_enter(vm,fiber,frame_base,values);
+    for(int i = 0; i < fiber->handler_count; i++){
+        Handler *handler = handler_push(vm,HANDLER_TRY);
+        *handler = fiber->handlers[i];
+        handler->frame_count += frame_base;
+        handler->stack_index += (int)(values - vm->stack);
+        handler->run_depth = vm->run_depth;
+        handler->root_count = vm->root_count;
+        handler->hold_count = vm->hold_count;
+    }
+    fiber->frame_count = fiber->value_count = fiber->handler_count = 0;
+    return frame_base;
+}
+
 static void call_closure(VM *vm, ObjClosure *closure, int argc){
     ObjFunction *function = closure->function;
     if(argc != function->arity){
@@ -163,10 +460,19 @@ static void call_closure(VM *vm, ObjClosure *closure, int argc){
     if(vm->frame_count == FRAMES_MAX || vm->stack_top - vm->stack > STACK_MAX - 512)
         vm_error(vm,TOO_DEEP);
 
+    Value *slots = vm->stack_top - argc - 1;
+    // Une fonction async démarre une fibre, qui tourne tout de suite jusqu'à son premier await.
+    if(function->is_async){
+        if(vm->fiber_depth >= FIBER_MAX_DEPTH)
+            vm_error(vm,"trop d'appels async imbriqués : la récursion ne s'arrête peut-être jamais");
+        Fiber *fiber = fiber_new(vm,FIBER_ASYNC,promise_new(vm));
+        fiber_enter(vm,fiber,vm->frame_count,slots);
+    }
+
     CallFrame *frame = &vm->frames[vm->frame_count++];
     frame->closure = closure;
     frame->ip = function->chunk.code;
-    frame->slots = vm->stack_top - argc - 1;
+    frame->slots = slots;
 }
 
 /*
@@ -198,7 +504,8 @@ static bool call_value(VM *vm, Value callee, int argc){
     vm_error(vm,"%s n'est pas une fonction",value_type_name(callee));
 }
 
-static Value vm_run(VM *vm, int base);
+// call_argc >= 0 : vm_run appelle d'abord `callee` (déjà sur la pile avec ses arguments), sous sa propre reprise.
+static Value vm_run(VM *vm, int base, Value callee, int call_argc, bool throw_first, Value thrown);
 
 // Appelle `function` avec `first` en case 0 (self, ou la fonction elle-même).
 static Value call_from_c(VM *vm, Value first, Value function, int argc, Value *args){
@@ -210,10 +517,77 @@ static Value call_from_c(VM *vm, Value first, Value function, int argc, Value *a
     for(int i = 0; i < argc; i++)
         vm_push(vm,args[i]);
 
+    // Le vm_run qui va tourner a sa profondeur dès maintenant : une fibre démarrée
+    // par call_value y range son Handler.
+    vm->run_depth++;
     int base = vm->frame_count;
-    Value result = call_value(vm,function,argc) ? vm_run(vm,base) : vm_pop(vm);
+    Value result = vm_run(vm,base,function,argc,false,NONE_VAL);
+    vm->run_depth--;
     vm->stack_top = top;
     return result;
+}
+
+ObjPromise *vm_spawn(VM *vm, Value function, int argc, Value *args, ObjPromise *target){
+    if(ceflo_stack_exceeded())
+        vm_error(vm,TOO_DEEP);
+    if(target == NULL)
+        target = promise_new(vm);
+
+    Value *top = vm->stack_top;
+    vm_push(vm,OBJ_VAL(target));        // gardée en vie
+    vm_push(vm,function);
+    for(int i = 0; i < argc; i++)
+        vm_push(vm,args[i]);
+
+    vm->run_depth++;
+    int base = vm->frame_count;
+    Fiber *fiber = fiber_new(vm,FIBER_CALL,target);
+    fiber->held = true;
+    fiber_enter(vm,fiber,base,top + 1);
+    Value result = vm_run(vm,base,function,argc,false,NONE_VAL);
+    vm->run_depth--;
+
+    // Retournée normalement : sinon elle attend (await) ou elle a fini sur une erreur.
+    if(fiber->state == FIBER_RUNNING){
+        fiber_leave(vm,fiber,FIBER_DONE);
+        promise_resolve(vm,target,result);
+    }
+    if(fiber->state == FIBER_DONE)
+        fiber_destroy(vm,fiber);
+    else
+        fiber->held = false;
+    vm->stack_top = top;
+    return target;
+}
+
+void vm_fiber_resume(VM *vm, Fiber *fiber, ObjPromise *awaited){
+    if(ceflo_stack_exceeded())
+        vm_error(vm,TOO_DEEP);
+
+    Value *top = vm->stack_top;
+    vm_push(vm,OBJ_VAL(awaited));
+    vm->run_depth++;
+    int base = fiber_restore(vm,fiber);
+    fiber->held = true;
+
+    Value result;
+    if(awaited->state == PROMISE_FULFILLED){
+        vm_push(vm,awaited->value);
+        result = vm_run(vm,base,NONE_VAL,-1,false,NONE_VAL);
+    }else{
+        result = vm_run(vm,base,NONE_VAL,-1,true,awaited->value);
+    }
+    vm->run_depth--;
+
+    if(fiber->state == FIBER_RUNNING){
+        fiber_leave(vm,fiber,FIBER_DONE);
+        promise_resolve(vm,fiber->promise,result);
+    }
+    if(fiber->state == FIBER_DONE)
+        fiber_destroy(vm,fiber);
+    else
+        fiber->held = false;
+    vm->stack_top = top;
 }
 
 Value vm_call(VM *vm, Value function, int argc, Value *args){
@@ -240,6 +614,7 @@ Value vm_new_instance(VM *vm, ObjStruct *structure, int argc, Value *args){
 }
 
 // Une structure désignée par son nom (une globale) ou par sa valeur.
+// NULL : le nom désigne le map `Promise` (new Promise(f)). Une globale du fichier le cache.
 static ObjStruct *find_struct(VM *vm, ObjModule *module, Value value, ObjString *name){
     if(IS_STRING(value)){
         Value index;
@@ -247,12 +622,16 @@ static ObjStruct *find_struct(VM *vm, ObjModule *module, Value value, ObjString 
         value = UNDEFINED_VAL;
         if(table_get(&module->indexes,global,&index))
             value = module->globals.values[(int)AS_NUMBER(index)];
+        else
+            table_get(&vm->builtins,global,&value);
     }
+    if(IS_STRUCT(value))
+        return AS_STRUCT(value);
+    if(IS_MAP(value) && AS_MAP(value) == AS_MAP(vm->promise_global))
+        return NULL;
     if(IS_ENUM(value))
         vm_error(vm,"`%s` est une énumération : ses valeurs existent déjà",name->chars);
-    if(!IS_STRUCT(value))
-        vm_error(vm,"la structure `%s` n'est pas définie",name->chars);
-    return AS_STRUCT(value);
+    vm_error(vm,"la structure `%s` n'est pas définie",name->chars);
 }
 
 static Value new_struct(VM *vm, ObjStruct *model){
@@ -313,6 +692,9 @@ static Value get_field_slow(VM *vm, Value object, ObjString *name){
             vm_error(vm,"`%s` n'a pas de valeur `%s`",AS_ENUM(object)->name->chars,name->chars);
         return OBJ_VAL(item);
     }
+
+    if(IS_PROMISE(object))
+        return async_promise_field(vm,AS_PROMISE(object),name);
 
     if(IS_ENUM_VALUE(object)){
         if(strcmp(name->chars,"name") == 0)
@@ -388,7 +770,9 @@ static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node){
     }
 
     bool found = false;
-    Value result = natives_call_method(vm,receiver,name,argc,vm->stack_top - argc,&found);
+    Value result = IS_PROMISE(receiver)
+        ? async_promise_method(vm,AS_PROMISE(receiver),name,argc,vm->stack_top - argc,&found)
+        : natives_call_method(vm,receiver,name,argc,vm->stack_top - argc,&found);
     if(!found)
         error_at(name_node,"%s n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
     vm->stack_top -= argc + 1;
@@ -626,7 +1010,7 @@ static bool iter_next(VM *vm, int count){
     #define USE_COMPUTED_GOTO 1
 #endif
 
-static Value vm_run(VM *vm, int base){
+static Value vm_execute(VM *vm, int base){
     CallFrame *frame;
     uint8_t *ip;
     Value *slots;
@@ -690,6 +1074,8 @@ static Value vm_run(VM *vm, int base){
             LABEL(OP_IMPORT), LABEL(OP_IMPORT_NAME), LABEL(OP_IMPORT_VALUE), LABEL(OP_IMPORT_ALL), LABEL(OP_IMPORT_NATIVE),
             LABEL(OP_EXPORT),
             LABEL(OP_SET_LOCAL_POP), LABEL(OP_ADD_LOCAL), LABEL(OP_GET_SELF_FIELD), LABEL(OP_SET_SELF_FIELD),
+            LABEL(OP_TRY), LABEL(OP_END_TRY), LABEL(OP_THROW), LABEL(OP_AWAIT), LABEL(OP_RETURN_ASYNC),
+            LABEL(OP_NAMESPACE),
         };
         #define CASE(op) L_##op
         #define NEXT() goto *labels[READ_BYTE()]
@@ -997,7 +1383,8 @@ static Value vm_run(VM *vm, int base){
         int argc = READ_BYTE();
         SYNC();
         ObjStruct *structure = find_struct(vm,module,PEEK(argc),name);
-        Value object = vm_new_instance(vm,structure,argc,vm->stack_top - argc);
+        Value object = structure != NULL ? vm_new_instance(vm,structure,argc,vm->stack_top - argc) :
+            async_promise_construct(vm,argc,vm->stack_top - argc);
         vm->stack_top -= argc + 1;
         PUSH(object);
         NEXT();
@@ -1097,6 +1484,63 @@ static Value vm_run(VM *vm, int base){
     CASE(OP_GET_SELF_FIELD): PUSH(AS_INSTANCE(slots[0])->fields[READ_BYTE()]); NEXT();
     CASE(OP_SET_SELF_FIELD): AS_INSTANCE(slots[0])->fields[READ_BYTE()] = POP(); NEXT();
 
+    // ======== exceptions et asynchrone ========
+
+    CASE(OP_TRY):{
+        int distance = READ_SHORT();
+        handler_push(vm,HANDLER_TRY)->catch_ip = ip + distance;
+        NEXT();
+    }
+    CASE(OP_END_TRY): vm->handler_count--; NEXT();
+    CASE(OP_THROW):{
+        SYNC();
+        vm_throw(vm,POP());
+    }
+    CASE(OP_AWAIT):{
+        SYNC();
+        Fiber *fiber = vm->fiber;
+        // La fibre a démarré dans ce vm_run : elle peut quitter la pile.
+        if(fiber != NULL && vm->handlers[fiber->handler].run_depth == vm->run_depth){
+            ObjPromise *awaited = promise_resolved(vm,PEEK(0));
+            vm->stack_top[-1] = OBJ_VAL(awaited);
+            promise_wake_fiber(vm,awaited,fiber);
+            vm->stack_top--;
+            ObjPromise *promise = fiber->promise;
+            fiber_suspend(vm,fiber);
+            if(vm->frame_count == base)
+                return OBJ_VAL(promise);
+            PUSH(OBJ_VAL(promise));
+            LOAD_FRAME();
+            NEXT();
+        }
+        Value result = async_await_here(vm,PEEK(0));
+        vm->stack_top[-1] = result;
+        NEXT();
+    }
+    CASE(OP_RETURN_ASYNC):{
+        Value result = POP();
+        close_upvalues(vm,slots);
+        vm->frame_count--;
+        vm->stack_top = slots;
+        Fiber *fiber = vm->fiber;
+        ObjPromise *promise = fiber->promise;
+        PUSH(OBJ_VAL(promise));     // gardée en vie
+        PUSH(result);
+        fiber_finish(vm,fiber);
+        promise_resolve(vm,promise,result);
+        vm->stack_top--;
+        if(vm->frame_count == base)
+            return POP();
+        LOAD_FRAME();
+        SAFEPOINT();
+        NEXT();
+    }
+    CASE(OP_NAMESPACE):{
+        SYNC();
+        vm->stack_top[-1] = module_namespace(vm,AS_MODULE(PEEK(0)));
+        NEXT();
+    }
+
 #ifdef USE_COMPUTED_GOTO
     }
 #else
@@ -1122,6 +1566,53 @@ static Value vm_run(VM *vm, int base){
 }
 
 
+/*
+    vm_run pose le point de reprise de sa profondeur (vm->run_depth, déjà
+    comptée par l'appelant), puis exécute. Une erreur qui arrive à un bloc try
+    ou au début d'une fibre de cette profondeur revient ici par siglongjmp :
+    la pile a déjà été remise à la bonne hauteur par vm_throw.
+*/
+static Value vm_run(VM *vm, int base, Value callee, int call_argc, bool throw_first, Value thrown){
+    sigjmp_buf jump;
+    int depth = vm->run_depth;
+    if(depth >= vm->run_capacity){
+        vm->run_capacity = depth < 16 ? 32 : depth * 2;
+        vm->run_jumps = ceflo_realloc(vm->run_jumps,sizeof(sigjmp_buf*) * (size_t)vm->run_capacity);
+    }
+    vm->run_jumps[depth] = &jump;
+
+    if(sigsetjmp(jump,0) != 0){
+        vm->run_jumps[depth] = &jump;
+        Handler *handler = &vm->handlers[vm->handler_count - 1];
+        Value error = vm->thrown;
+        vm->thrown = NONE_VAL;
+
+        if(handler->kind == HANDLER_TRY){
+            uint8_t *catch_ip = handler->catch_ip;
+            unwind(vm,handler);
+            vm->handler_count--;
+            vm->frames[vm->frame_count - 1].ip = catch_ip;
+            vm_push(vm,error);
+        }else{
+            // HANDLER_FIBER : la fibre s'arrête et sa promesse est rejetée.
+            Fiber *fiber = handler->fiber;
+            ObjPromise *promise = fiber->promise;
+            unwind(vm,handler);
+            fiber_finish(vm,fiber);
+            vm_push(vm,OBJ_VAL(promise));
+            promise_reject(vm,promise,error);
+            if(vm->frame_count == base)
+                return vm_pop(vm);
+        }
+    }else if(throw_first){
+        vm_throw(vm,thrown);
+    }else if(call_argc >= 0 && !call_value(vm,callee,call_argc)){
+        return vm_pop(vm);     // une native : le résultat est déjà là
+    }
+    return vm_execute(vm,base);
+}
+
+
 //                          ===================================== $VM ==============================================
 
 
@@ -1140,6 +1631,17 @@ void vm_init(VM *vm, int argc, char **argv){
     vm->gray_count = 0;
     vm->gray_capacity = 0;
     vm->root_count = 0;
+    vm->handlers = NULL;
+    vm->handler_count = vm->handler_capacity = 0;
+    vm->run_jumps = NULL;
+    vm->run_depth = vm->run_capacity = 0;
+    vm->thrown = NONE_VAL;
+    vm->holds = NULL;
+    vm->hold_count = vm->hold_capacity = 0;
+    vm->fiber = NULL;
+    vm->fibers = NULL;
+    vm->fiber_depth = 0;
+    vm->promise_global = NONE_VAL;
     vm->name_init = vm->name_str = vm->name_cast = vm->name_main = NULL;
     vm->disassemble = false;
 
@@ -1154,12 +1656,18 @@ void vm_init(VM *vm, int argc, char **argv){
     vm->name_main = string_from(vm,"main");
 
     natives_define_core(vm,argc,argv);
+    async_define(vm);
 }
 
 void vm_free(VM *vm){
     // natives_free après les objets : il ferme les bibliothèques et libère les noms des natives.
+    vm_free_fibers(vm);
+    async_free(vm);
     gc_free_objects(vm);
     natives_free(vm);
+    free(vm->handlers);
+    free(vm->run_jumps);
+    free(vm->holds);
     table_free(&vm->builtins);
     table_free(&vm->modules);
     table_free(&vm->native_modules);
@@ -1168,6 +1676,23 @@ void vm_free(VM *vm){
     free(vm->frames);
     vm->stack = vm->stack_top = NULL;
     vm->frames = NULL;
+}
+
+void vm_mark_fibers(VM *vm){
+    for(Fiber *fiber = vm->fibers; fiber != NULL; fiber = fiber->next_all){
+        gc_mark_object(vm,(Obj*)fiber->promise);
+        for(int i = 0; i < fiber->frame_count; i++)
+            gc_mark_object(vm,(Obj*)fiber->frames[i].closure);
+        for(int i = 0; i < fiber->value_count; i++)
+            gc_mark_value(vm,fiber->values[i]);
+        for(ObjUpvalue *upvalue = fiber->upvalues; upvalue != NULL; upvalue = upvalue->next)
+            gc_mark_object(vm,(Obj*)upvalue);
+    }
+}
+
+void vm_free_fibers(VM *vm){
+    while(vm->fibers != NULL)
+        fiber_destroy(vm,vm->fibers);
 }
 
 void vm_protect(VM *vm, Value *value){

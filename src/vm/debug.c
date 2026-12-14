@@ -84,6 +84,12 @@ static const char *opcode_names[OP_COUNT] = {
     [OP_ADD_LOCAL] = "ADD_LOCAL",
     [OP_GET_SELF_FIELD] = "GET_SELF_FIELD",
     [OP_SET_SELF_FIELD] = "SET_SELF_FIELD",
+    [OP_TRY] = "TRY",
+    [OP_END_TRY] = "END_TRY",
+    [OP_THROW] = "THROW",
+    [OP_AWAIT] = "AWAIT",
+    [OP_RETURN_ASYNC] = "RETURN_ASYNC",
+    [OP_NAMESPACE] = "NAMESPACE",
 };
 
 const char *opcode_name(OpCode op){
@@ -246,6 +252,7 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
         case OP_JUMP:
         case OP_JUMP_IF_FALSE:
         case OP_SET_INDEX:
+        case OP_TRY:
             return jump_operand(chunk,op,1,offset);
         case OP_LOOP:
             return jump_operand(chunk,op,-1,offset);

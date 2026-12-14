@@ -38,6 +38,7 @@ static const char *native_kind(Value value){
         case OBJ_ENUM_VALUE: return "enum";
         case OBJ_GENERIC: return "generic";
         case OBJ_MODULE: return "module";
+        case OBJ_PROMISE: return "Promise";
         default: return "func";
     }
 }

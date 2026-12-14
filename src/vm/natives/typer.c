@@ -48,6 +48,10 @@ static Value typer_need_type(VM *vm, ObjModule *module, ObjString *name){
     return found;
 }
 
+static bool typer_is_native_type(VM *vm, ObjModule *module, ObjString *name){
+    return strcmp(name->chars,"Promise") == 0 && IS_UNDEFINED(typer_find_type(vm,module,name));
+}
+
 static bool typer_is_whole(Value value){
     return IS_NUMBER(value) && AS_NUMBER(value) == trunc(AS_NUMBER(value));
 }
@@ -64,6 +68,10 @@ bool typer_check(VM *vm, ObjModule *module, Value value, TypeRef *type){
         case TYPE_MAP: return IS_MAP(value);
         case TYPE_NAMED: break;
     }
+
+    // Promise : une valeur écrite en C, ou none comme pour un objet.
+    if(typer_is_native_type(vm,module,type->name))
+        return IS_NONE(value) || IS_PROMISE(value);
 
     Value found = typer_need_type(vm,module,type->name);
 
@@ -87,7 +95,8 @@ Value typer_default(VM *vm, ObjModule *module, TypeRef *type){
         case TYPE_MAP: return OBJ_VAL(map_new(vm));
         case TYPE_NAMED: break;
     }
-    typer_need_type(vm,module,type->name);
+    if(!typer_is_native_type(vm,module,type->name))
+        typer_need_type(vm,module,type->name);
     return NONE_VAL;
 }
 

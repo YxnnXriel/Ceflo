@@ -2,6 +2,7 @@
 #include <math.h>
 
 #include "vm.h"
+#include "async.h"
 #include "common.h"
 #include "str.h"
 
@@ -112,6 +113,17 @@ static void print_instance(VM *vm, buffer_t *buffer, Value value){
     vm_pop(vm);
 }
 
+// Une erreur qui traverse l'affichage (un __str__ qui échoue) retire la marque.
+static void release_printing(VM *vm, void *pointer){
+    (void)vm;
+    ((Obj*)pointer)->printing = false;
+}
+
+static void release_buffer(VM *vm, void *pointer){
+    (void)vm;
+    Buffer_Free(pointer);
+}
+
 static void print_container(VM *vm, buffer_t *buffer, Value value){
     Obj *object = AS_OBJ(value);
     if(object->printing){
@@ -122,12 +134,14 @@ static void print_container(VM *vm, buffer_t *buffer, Value value){
         vm_error(vm,"valeur trop profonde pour être affichée");
 
     object->printing = true;
+    vm_hold(vm,release_printing,object);
     if(IS_LIST(value))
         print_list(vm,buffer,AS_LIST(value));
     else if(IS_MAP(value))
         print_map(vm,buffer,AS_MAP(value));
     else
         print_instance(vm,buffer,value);
+    vm_drop(vm);
     object->printing = false;
 }
 
@@ -186,6 +200,9 @@ static void print_object(VM *vm, buffer_t *buffer, Value value){
         case OBJ_GENERIC:
             Buffer_Append_Str(buffer,"<generic>");
             break;
+        case OBJ_PROMISE:
+            async_print_promise(vm,buffer,AS_PROMISE(value));
+            break;
         case OBJ_UPVALUE:
             break;
     }
@@ -223,7 +240,9 @@ ObjString *vm_to_string(VM *vm, Value value){
 
     buffer_t buffer;
     newBuffer(&buffer);
+    vm_hold(vm,release_buffer,&buffer);
     vm_value_to_buffer(vm,&buffer,value);
+    vm_drop(vm);
     ObjString *string = string_new(vm,buffer.data,(int)buffer.size);
     Buffer_Free(&buffer);
     return string;
