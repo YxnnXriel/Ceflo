@@ -606,6 +606,24 @@ static bool iter_next(VM *vm, int count){
 }
 
 
+// `a % b` avec deux nombres, b non nul : le résultat de fmod. Deux entiers
+// passent par le `%` du processeur, bien plus rapide ; le signe du résultat
+// est celui de a dans les deux cas (fmod(-3, 3) donne -0, on le garde).
+#define MODULO_INT_MAX 9007199254740992.0     // 2^53 : au-delà, un double n'est plus un entier exact
+static inline double modulo(double a, double b){
+    if(a > -MODULO_INT_MAX && a < MODULO_INT_MAX && b > -MODULO_INT_MAX && b < MODULO_INT_MAX){
+        int64_t ia = (int64_t)a, ib = (int64_t)b;
+        if((double)ia == a && (double)ib == b){
+            int64_t r = ia % ib;
+            if(r == 0 && signbit(a))
+                return -0.0;
+            return (double)r;
+        }
+    }
+    return fmod(a,b);
+}
+
+
 //                          ===================================== $BOUCLE ==============================================
 
 
@@ -789,7 +807,7 @@ static Value vm_run(VM *vm, int base){
     CASE(OP_MODULO):
         if(IS_NUMBER(PEEK(0)) && AS_NUMBER(PEEK(0)) == 0)
             goto modulo_slow;
-        BINARY(OP_MODULO,NUMBER_VAL(fmod(NUM_A,NUM_B)));
+        BINARY(OP_MODULO,NUMBER_VAL(modulo(NUM_A,NUM_B)));
         NEXT();
     modulo_slow:{
         SYNC();
