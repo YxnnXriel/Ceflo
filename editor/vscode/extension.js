@@ -1,7 +1,7 @@
 // Branche l'analyse de analyse.js sur Visual Studio Code.
 
 const vscode = require("vscode");
-const { complete, diagnose } = require("./analyse");
+const { complete, diagnose, signatureHelp } = require("./analyse");
 
 const KINDS = {
     function: vscode.CompletionItemKind.Function,
@@ -32,6 +32,24 @@ const provider = {
             ...analysisOptions(document),
             trigger: context.triggerCharacter,
         }).map(toCompletionItem);
+    },
+};
+
+// Les paramètres attendus pendant qu'on écrit un appel, celui du curseur mis en avant.
+const signatureProvider = {
+    provideSignatureHelp(document, position) {
+        const found = signatureHelp(document.getText(), document.offsetAt(position), analysisOptions(document));
+        if (found === null) return null;
+        const help = new vscode.SignatureHelp();
+        help.signatures = found.signatures.map((item) => {
+            const information = new vscode.SignatureInformation(item.label);
+            if (item.doc) information.documentation = new vscode.MarkdownString(item.doc);
+            information.parameters = item.parameters.map((param) => new vscode.ParameterInformation([param.start, param.end]));
+            return information;
+        });
+        help.activeSignature = found.activeSignature;
+        help.activeParameter = found.activeParameter;
+        return help;
     },
 };
 
@@ -84,7 +102,11 @@ function watchErrors(context) {
 
 function activate(context) {
     context.subscriptions.push(
-        vscode.languages.registerCompletionItemProvider("ceflo", provider, ".", ":", "@", '"', "[", ",", " ", "/")
+        vscode.languages.registerCompletionItemProvider("ceflo", provider, ".", ":", "@", '"', "[", ",", " ", "/"),
+        vscode.languages.registerSignatureHelpProvider("ceflo", signatureProvider, {
+            triggerCharacters: ["(", ","],
+            retriggerCharacters: [")"],
+        })
     );
     watchErrors(context);
 }

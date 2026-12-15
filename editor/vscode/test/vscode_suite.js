@@ -164,6 +164,22 @@ const CAS = {
         const items = await propositions("var a = 1\n// a|");
         return items.length === 0 || `des propositions dans un commentaire : ${items.map(nom).join(",")}`;
     },
+    "les paramètres s'affichent pendant un appel, avec leurs types": async () => {
+        const contenu = "struct Personne { func __init__(self, nom::str, age::int) { } }\nvar p = new Personne(\"Ariel\", |";
+        const curseur = contenu.indexOf("|");
+        const document = await vscode.workspace.openTextDocument({
+            language: "ceflo",
+            content: contenu.slice(0, curseur) + contenu.slice(curseur + 1),
+        });
+        const aide = await vscode.commands.executeCommand(
+            "vscode.executeSignatureHelpProvider", document.uri, document.positionAt(curseur), ","
+        );
+        if (!aide || aide.signatures.length === 0) return "aucune signature";
+        const signature = aide.signatures[aide.activeSignature];
+        const [debut, fin] = signature.parameters[aide.activeParameter].label;
+        return (signature.label === "Personne(nom::str, age::int)" && signature.label.slice(debut, fin) === "age::int") ||
+            `${signature.label} / ${aide.activeParameter}`;
+    },
     "tous les exemples s'analysent sans erreur": async () => {
         for (const nomFichier of fs.readdirSync(path.join(RACINE, "exemple"))) {
             if (!nomFichier.endsWith(".cf")) continue;
