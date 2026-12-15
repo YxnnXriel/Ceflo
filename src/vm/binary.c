@@ -95,7 +95,7 @@ static ObjString *binary_join(VM *vm, const char *a, size_t length_a, const char
     if(length > (size_t)INT32_MAX)
         vm_error(vm,"chaîne trop longue");
 
-    // Un texte court est interné : string_new le cherche dans la table.
+    // Un texte court peut déjà exister : string_new le cherche dans son cache.
     char small[64];
     if(length <= sizeof(small)){
         memcpy(small,a,length_a);

@@ -660,8 +660,10 @@ static void define_method(VM *vm, ObjStruct *structure, ObjString *name, Value m
         structure->str_method = method;
     else if(name == vm->name_cast)
         structure->cast_method = method;
-    else
+    else{
         table_set(&structure->methods,name,method);
+        vm->method_epoch += 1;
+    }
 }
 
 static ObjEnumValue *enum_find(ObjEnum *enumeration, ObjString *name){
@@ -744,19 +746,24 @@ static void check_field(VM *vm, ObjModule *module, ObjInstance *instance, int in
     dans un map, un attribut, une méthode de la structure, puis les méthodes
     de list, map, str et enum.
 */
-static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node){
+// `cache` retient ce qui a été trouvé, pour le prochain passage du même OP_INVOKE.
+static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node, InvokeCache *cache){
     Value receiver = vm->stack_top[-argc - 1];
 
     if(IS_INSTANCE(receiver)){
         ObjInstance *instance = AS_INSTANCE(receiver);
         int index = struct_field_index(instance->structure,name);
         if(index >= 0){
+            *cache = (InvokeCache){.type = OBJ_INSTANCE, .structure = instance->structure,
+                                   .epoch = vm->method_epoch, .field = index, .method = NONE_VAL};
             vm->stack_top[-argc - 1] = instance->fields[index];
             return call_value(vm,instance->fields[index],argc);
         }
         Value method;
         if(!table_get(&instance->structure->methods,name,&method))
             error_at(name_node,"`%s` n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
+        *cache = (InvokeCache){.type = OBJ_INSTANCE, .structure = instance->structure,
+                               .epoch = vm->method_epoch, .field = -1, .method = method};
         return call_value(vm,method,argc);
     }
 
@@ -769,12 +776,24 @@ static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node){
         }
     }
 
-    bool found = false;
-    Value result = IS_PROMISE(receiver)
-        ? async_promise_method(vm,AS_PROMISE(receiver),name,argc,vm->stack_top - argc,&found)
-        : natives_call_method(vm,receiver,name,argc,vm->stack_top - argc,&found);
-    if(!found)
+    // Une promesse a ses propres méthodes (async.h) : elle n'entre pas dans le cache.
+    if(IS_PROMISE(receiver)){
+        bool found = false;
+        Value result = async_promise_method(vm,AS_PROMISE(receiver),name,argc,vm->stack_top - argc,&found);
+        if(!found)
+            error_at(name_node,"%s n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
+        vm->stack_top -= argc + 1;
+        vm_push(vm,result);
+        return false;
+    }
+
+    NativeMethod native = natives_find_method(receiver,name);
+    if(native == NULL)
         error_at(name_node,"%s n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
+    // Un map peut ranger une fonction sous ce nom plus tard : il n'entre pas dans le cache.
+    if(!IS_MAP(receiver))
+        *cache = (InvokeCache){.type = OBJ_TYPE(receiver), .native = native, .field = -1, .method = NONE_VAL};
+    Value result = native(vm,receiver,argc,vm->stack_top - argc);
     vm->stack_top -= argc + 1;
     vm_push(vm,result);
     return false;
@@ -997,6 +1016,67 @@ static bool iter_next(VM *vm, int count){
 }
 
 
+// `a % b` avec deux nombres, b non nul : le résultat de fmod. Deux entiers
+// passent par le `%` du processeur, bien plus rapide ; le signe du résultat
+// est celui de a dans les deux cas (fmod(-3, 3) donne -0, on le garde).
+#define MODULO_INT_MAX 9007199254740992.0     // 2^53 : au-delà, un double n'est plus un entier exact
+static inline double modulo(double a, double b){
+    if(a > -MODULO_INT_MAX && a < MODULO_INT_MAX && b > -MODULO_INT_MAX && b < MODULO_INT_MAX){
+        int64_t ia = (int64_t)a, ib = (int64_t)b;
+        if((double)ia == a && (double)ib == b){
+            // La division 32 bits est plusieurs fois plus rapide que la 64 bits.
+            int64_t r = ia == (int32_t)ia && ib == (int32_t)ib && ib != -1 ? (int32_t)ia % (int32_t)ib : ia % ib;
+            if(r == 0 && signbit(a))
+                return -0.0;
+            return (double)r;
+        }
+    }
+    return fmod(a,b);
+}
+
+
+// `a + b` pour `a += b`. Une chaîne plus un texte ou un char : si a est unique
+// (voir ObjString), le texte s'ajoute dans la place qui reste, sinon dans une
+// nouvelle chaîne unique qui en garde pour la suite (sa place double à chaque
+// fois : `s += x` en boucle coûte alors un temps linéaire, pas quadratique).
+// Tout le reste est le `+` ordinaire.
+static Value append(VM *vm, Value a, Value b){
+    if(!IS_STRING(a) || !(IS_STRING(b) || IS_CHAR(b)))
+        return vm_binary(vm,OP_ADD,a,b);
+
+    ObjString *string = AS_STRING(a);
+    char character = IS_CHAR(b) ? AS_CHAR(b) : 0;
+    const char *added = IS_CHAR(b) ? &character : AS_CSTRING(b);
+    size_t added_length = IS_CHAR(b) ? 1 : (size_t)AS_STRING(b)->length;
+    size_t length = (size_t)string->length + added_length;
+    if(length > (size_t)INT32_MAX)
+        vm_error(vm,"chaîne trop longue");
+
+    if(string->unique && length <= (size_t)string->capacity){
+        memcpy(string->chars + string->length,added,added_length);
+        string->length = (int)length;
+        string->chars[length] = '\0';
+        string->hash = 0;
+        return a;
+    }
+
+    size_t capacity = length;
+    if(string->unique){
+        capacity = (size_t)string->capacity * 2;
+        if(capacity < length)
+            capacity = length;
+        if(capacity > (size_t)INT32_MAX)
+            capacity = (size_t)INT32_MAX;
+    }
+    // a et b restent sur la pile (ou dans la variable) si le GC passe ici.
+    ObjString *result = string_reserve_capacity(vm,(int)length,(int)capacity);
+    memcpy(result->chars,string->chars,(size_t)string->length);
+    memcpy(result->chars + string->length,added,added_length);
+    result->unique = true;
+    return OBJ_VAL(result);
+}
+
+
 //                          ===================================== $BOUCLE ==============================================
 
 
@@ -1076,6 +1156,10 @@ static Value vm_execute(VM *vm, int base){
             LABEL(OP_SET_LOCAL_POP), LABEL(OP_ADD_LOCAL), LABEL(OP_GET_SELF_FIELD), LABEL(OP_SET_SELF_FIELD),
             LABEL(OP_TRY), LABEL(OP_END_TRY), LABEL(OP_THROW), LABEL(OP_AWAIT), LABEL(OP_RETURN_ASYNC),
             LABEL(OP_NAMESPACE),
+            LABEL(OP_GET_LOCAL_OWN), LABEL(OP_GET_GLOBAL_OWN), LABEL(OP_APPEND),
+            LABEL(OP_GET_LOCAL2), LABEL(OP_GET_LOCAL_CONSTANT), LABEL(OP_SET_GLOBAL_POP),
+            LABEL(OP_LESS_LOCALS_JUMP), LABEL(OP_LESS_LOCAL_CONSTANT_JUMP), LABEL(OP_LESS_JUMP), LABEL(OP_LESS_EQUAL_JUMP), LABEL(OP_GREATER_JUMP),
+            LABEL(OP_GREATER_EQUAL_JUMP), LABEL(OP_EQUAL_JUMP), LABEL(OP_NOT_EQUAL_JUMP),
         };
         #define CASE(op) L_##op
         #define NEXT() goto *labels[READ_BYTE()]
@@ -1106,9 +1190,19 @@ static Value vm_execute(VM *vm, int base){
 
     // ======== variables ========
 
-    CASE(OP_GET_LOCAL): PUSH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_GET_LOCAL):{
+        Value value = slots[READ_BYTE()];
+        value_share(value);
+        PUSH(value);
+        NEXT();
+    }
     CASE(OP_SET_LOCAL): slots[READ_BYTE()] = PEEK(0); NEXT();
-    CASE(OP_GET_UPVALUE): PUSH(*frame->closure->upvalues[READ_BYTE()]->location); NEXT();
+    CASE(OP_GET_UPVALUE):{
+        Value value = *frame->closure->upvalues[READ_BYTE()]->location;
+        value_share(value);
+        PUSH(value);
+        NEXT();
+    }
     CASE(OP_SET_UPVALUE): *frame->closure->upvalues[READ_BYTE()]->location = PEEK(0); NEXT();
 
     CASE(OP_GET_GLOBAL):{
@@ -1118,6 +1212,7 @@ static Value vm_execute(VM *vm, int base){
             SYNC();
             value = undefined_global(vm,module,index);
         }
+        value_share(value);
         PUSH(value);
         NEXT();
     }
@@ -1182,7 +1277,7 @@ static Value vm_execute(VM *vm, int base){
     CASE(OP_MODULO):
         if(IS_NUMBER(PEEK(0)) && AS_NUMBER(PEEK(0)) == 0)
             goto modulo_slow;
-        BINARY(OP_MODULO,NUMBER_VAL(fmod(NUM_A,NUM_B)));
+        BINARY(OP_MODULO,NUMBER_VAL(modulo(NUM_A,NUM_B)));
         NEXT();
     modulo_slow:{
         SYNC();
@@ -1258,9 +1353,27 @@ static Value vm_execute(VM *vm, int base){
     CASE(OP_INVOKE):{
         ObjString *name = READ_STRING();
         int argc = READ_BYTE();
+        InvokeCache *cache = &frame->closure->function->chunk.caches[READ_SHORT()];
+        Value receiver = vm->stack_top[-argc - 1];
         SYNC();
-        ast_t *name_node = frame->closure->function->chunk.nodes[ip - 3 - frame->closure->function->chunk.code];
-        CALLED(invoke(vm,name,argc,name_node));
+        if(IS_OBJ(receiver) && (int)OBJ_TYPE(receiver) == cache->type){
+            if(cache->native != NULL){
+                Value result = cache->native(vm,receiver,argc,vm->stack_top - argc);
+                vm->stack_top -= argc + 1;
+                PUSH(result);
+                NEXT();
+            }
+            ObjInstance *instance = AS_INSTANCE(receiver);
+            if(instance->structure == cache->structure && cache->epoch == vm->method_epoch){
+                Value callee = cache->field >= 0 ? instance->fields[cache->field] : cache->method;
+                if(cache->field >= 0)
+                    vm->stack_top[-argc - 1] = callee;
+                CALLED(call_value(vm,callee,argc));
+                NEXT();
+            }
+        }
+        ast_t *name_node = frame->closure->function->chunk.nodes[ip - 5 - frame->closure->function->chunk.code];
+        CALLED(invoke(vm,name,argc,name_node,cache));
         NEXT();
     }
     CASE(OP_CLOSURE):{
@@ -1477,8 +1590,113 @@ static Value vm_execute(VM *vm, int base){
             *local = NUMBER_VAL(AS_NUMBER(*local) + AS_NUMBER(step));
         }else{
             SYNC();
-            *local = vm_binary(vm,OP_ADD,*local,step);
+            *local = append(vm,*local,step);
         }
+        NEXT();
+    }
+    CASE(OP_GET_LOCAL_OWN): PUSH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_GET_GLOBAL_OWN):{
+        int index = READ_SHORT();
+        Value value = module->globals.values[index];
+        if(IS_UNDEFINED(value)){
+            SYNC();
+            value = undefined_global(vm,module,index);
+            value_share(value);
+        }
+        PUSH(value);
+        NEXT();
+    }
+    // ======== superinstructions ========
+
+    CASE(OP_GET_LOCAL2):{
+        Value a = slots[READ_BYTE()];
+        Value b = slots[READ_BYTE()];
+        value_share(a);
+        value_share(b);
+        vm->stack_top[0] = a;
+        vm->stack_top[1] = b;
+        vm->stack_top += 2;
+        NEXT();
+    }
+    CASE(OP_GET_LOCAL_CONSTANT):{
+        Value a = slots[READ_BYTE()];
+        value_share(a);
+        vm->stack_top[0] = a;
+        vm->stack_top[1] = READ_CONSTANT();
+        vm->stack_top += 2;
+        NEXT();
+    }
+    CASE(OP_SET_GLOBAL_POP):{
+        int index = READ_SHORT();
+        SYNC();
+        set_global(vm,module,index,PEEK(0));
+        vm->stack_top--;
+        NEXT();
+    }
+
+    // La comparaison, puis le saut si elle est fausse. Le cas lent garde a et b
+    // sur la pile pendant vm_binary (un __str__ peut tourner).
+    #define COMPARE_JUMP(op,test) do{                                   \
+        int distance = READ_SHORT();                                    \
+        Value b = PEEK(0), a = PEEK(1);                                 \
+        bool truth;                                                     \
+        if(IS_NUMBER(a) && IS_NUMBER(b)){                               \
+            truth = (test);                                             \
+        }else{                                                          \
+            SYNC();                                                     \
+            Value r = vm_binary(vm,op,a,b);                             \
+            truth = IS_BOOL(r) ? AS_BOOL(r) : value_is_true(r);         \
+        }                                                               \
+        vm->stack_top -= 2;                                             \
+        if(!truth)                                                      \
+            ip += distance;                                             \
+    }while(0)
+
+    // `i < n` et `i < 100` sans passer par la pile.
+    #define LESS_JUMP_WITH(get_b) do{                                   \
+        Value a = slots[READ_BYTE()];                                   \
+        Value b = get_b;                                                \
+        int distance = READ_SHORT();                                    \
+        bool truth;                                                     \
+        if(IS_NUMBER(a) && IS_NUMBER(b)){                               \
+            truth = AS_NUMBER(a) < AS_NUMBER(b);                        \
+        }else{                                                          \
+            SYNC();                                                     \
+            Value r = vm_binary(vm,OP_LESS,a,b);                        \
+            truth = IS_BOOL(r) ? AS_BOOL(r) : value_is_true(r);         \
+        }                                                               \
+        if(!truth)                                                      \
+            ip += distance;                                             \
+    }while(0)
+    CASE(OP_LESS_LOCALS_JUMP): LESS_JUMP_WITH(slots[READ_BYTE()]); NEXT();
+    CASE(OP_LESS_LOCAL_CONSTANT_JUMP): LESS_JUMP_WITH(READ_CONSTANT()); NEXT();
+    CASE(OP_LESS_JUMP): COMPARE_JUMP(OP_LESS,NUM_A < NUM_B); NEXT();
+    CASE(OP_LESS_EQUAL_JUMP): COMPARE_JUMP(OP_LESS_EQUAL,NUM_A <= NUM_B); NEXT();
+    CASE(OP_GREATER_JUMP): COMPARE_JUMP(OP_GREATER,NUM_A > NUM_B); NEXT();
+    CASE(OP_GREATER_EQUAL_JUMP): COMPARE_JUMP(OP_GREATER_EQUAL,NUM_A >= NUM_B); NEXT();
+    CASE(OP_EQUAL_JUMP):
+    CASE(OP_NOT_EQUAL_JUMP):{
+        bool want_equal = ip[-1] == OP_EQUAL_JUMP;
+        int distance = READ_SHORT();
+        Value b = PEEK(0), a = PEEK(1);
+        bool equal = IS_NUMBER(a) && IS_NUMBER(b) ? NUM_A == NUM_B : value_equals(a,b);
+        vm->stack_top -= 2;
+        if(equal != want_equal)
+            ip += distance;
+        NEXT();
+    }
+
+    CASE(OP_APPEND):{
+        Value b = PEEK(0), a = PEEK(1);
+        Value r;
+        if(IS_NUMBER(a) && IS_NUMBER(b)){
+            r = NUMBER_VAL(AS_NUMBER(a) + AS_NUMBER(b));
+        }else{
+            SYNC();
+            r = append(vm,a,b);
+        }
+        vm->stack_top -= 1;
+        vm->stack_top[-1] = r;
         NEXT();
     }
     CASE(OP_GET_SELF_FIELD): PUSH(AS_INSTANCE(slots[0])->fields[READ_BYTE()]); NEXT();
@@ -1646,6 +1864,7 @@ void vm_init(VM *vm, int argc, char **argv){
     vm->disassemble = false;
 
     table_init(&vm->strings);
+    memset(vm->string_cache,0,sizeof(vm->string_cache));
     table_init(&vm->builtins);
     table_init(&vm->modules);
     table_init(&vm->native_modules);

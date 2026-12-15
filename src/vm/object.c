@@ -16,17 +16,23 @@ uint32_t string_hash(const char *chars, int length){
     return hash;
 }
 
-// Un texte plus long n'est pas interné : le hacher et le chercher coûterait
-// autant que le construire, et `s += "ab"` dans une boucle deviendrait très lent.
+// Au-delà, string_new ne cherche pas de chaîne déjà faite : le hacher et la
+// chercher coûterait autant que la construire.
 #define STRING_INTERN_MAX 32
 
-static ObjString *string_allocate(VM *vm, int length, uint32_t hash, bool interned){
-    ObjString *string = (ObjString*)vm_allocate_object(vm,sizeof(ObjString) + (size_t)length + 1,OBJ_STRING);
+static ObjString *string_allocate_capacity(VM *vm, int length, int capacity, uint32_t hash, bool interned){
+    ObjString *string = (ObjString*)vm_allocate_object(vm,sizeof(ObjString) + (size_t)capacity + 1,OBJ_STRING);
     string->length = length;
     string->hash = hash;
     string->interned = interned;
+    string->unique = false;
+    string->capacity = capacity;
     string->chars[length] = '\0';
     return string;
+}
+
+static ObjString *string_allocate(VM *vm, int length, uint32_t hash, bool interned){
+    return string_allocate_capacity(vm,length,length,hash,interned);
 }
 
 ObjString *string_copy(VM *vm, const char *chars, int length){
@@ -45,9 +51,25 @@ ObjString *string_from(VM *vm, const char *chars){
     return string_copy(vm,chars,(int)strlen(chars));
 }
 
+/*
+    Un texte construit pendant l'exécution n'est pas interné : `"k" + i` pour
+    200000 clés différentes remplirait la table pour rien. Un texte court passe
+    seulement par vm->string_cache, un cache à une case par hash : `mots[i] + x`
+    qui redonne souvent les mêmes textes retrouve la chaîne déjà faite.
+*/
 ObjString *string_new(VM *vm, const char *chars, int length){
-    if(length <= STRING_INTERN_MAX)
-        return string_copy(vm,chars,length);
+    if(length <= STRING_INTERN_MAX){
+        uint32_t hash = string_hash(chars,length);
+        ObjString **slot = &vm->string_cache[hash & (STRING_CACHE_SIZE - 1)];
+        ObjString *cached = *slot;
+        if(cached != NULL && cached->hash == hash && cached->length == length &&
+           memcmp(cached->chars,chars,(size_t)length) == 0)
+            return cached;
+        ObjString *string = string_allocate(vm,length,hash,false);
+        memcpy(string->chars,chars,(size_t)length);
+        *slot = string;
+        return string;
+    }
 
     ObjString *string = string_allocate(vm,length,0,false);
     memcpy(string->chars,chars,(size_t)length);
@@ -56,6 +78,10 @@ ObjString *string_new(VM *vm, const char *chars, int length){
 
 ObjString *string_reserve(VM *vm, int length){
     return string_allocate(vm,length,0,false);
+}
+
+ObjString *string_reserve_capacity(VM *vm, int length, int capacity){
+    return string_allocate_capacity(vm,length,capacity,0,false);
 }
 
 // 0 veut dire "pas encore calculé" : un hash qui vaut vraiment 0 est simplement recalculé.

@@ -77,7 +77,8 @@
 
         // ======== fonctions ========
         OP_CALL,            // u8 n            [f a1..an] -> [résultat]
-        OP_INVOKE,          // u16 nom, u8 n   [o a1..an] -> [résultat]     o.nom(a1..an)
+        OP_INVOKE,          // u16 nom, u8 n, u16 c   [o a1..an] -> [résultat]     o.nom(a1..an)
+                            //                 c : la case de chunk->caches où l'appel retient sa méthode
         OP_CLOSURE,         // u16 k, puis pour chaque upvalue : u8 is_local, u8 index
                             //                 [] -> [closure de la fonction constants[k]]
         OP_RETURN,          //                 [a] -> retourne a à l'appelant
@@ -133,6 +134,26 @@
         OP_AWAIT,           //                 [v] -> [résultat]   suspend la fibre, ou fait tourner la boucle
         OP_RETURN_ASYNC,    //                 [a] -> règle la promesse de la fibre avec a
         OP_NAMESPACE,       //                 [module] -> [map]   `import os` : les noms publiés, dans un map
+        // `s += e` : la cible est lue sans être partagée, et OP_APPEND agrandit
+        // sur place une chaîne unique (voir ObjString). Sinon c'est un OP_ADD.
+        OP_GET_LOCAL_OWN,   // u8 slot         [] -> [slots[slot]]
+        OP_GET_GLOBAL_OWN,  // u16 i           [] -> [globals[i]]
+        OP_APPEND,          //                 [a b] -> [a+b]
+
+        // ======== superinstructions ========
+        // Les suites les plus fréquentes, en une seule instruction.
+        OP_GET_LOCAL2,      // u8 a, u8 b      [] -> [slots[a] slots[b]]
+        OP_GET_LOCAL_CONSTANT,  // u8 slot, u16 k   [] -> [slots[slot] constants[k]]
+        OP_SET_GLOBAL_POP,  // u16 i           [a] -> []           OP_SET_GLOBAL puis OP_POP
+        // Une comparaison suivie de OP_JUMP_IF_FALSE : ip += d si elle est fausse.
+        OP_LESS_LOCALS_JUMP,        // u8 a, u8 b, u16 d   saute si non slots[a] < slots[b]
+        OP_LESS_LOCAL_CONSTANT_JUMP,// u8 a, u16 k, u16 d  saute si non slots[a] < constants[k]
+        OP_LESS_JUMP,       // u16 d           [a b] -> []
+        OP_LESS_EQUAL_JUMP,
+        OP_GREATER_JUMP,
+        OP_GREATER_EQUAL_JUMP,
+        OP_EQUAL_JUMP,
+        OP_NOT_EQUAL_JUMP,
 
         OP_COUNT,
     }OpCode;
@@ -150,6 +171,21 @@
         ObjString *subject;     // le nom de la variable, du paramètre ou de la fonction
     }TypeCheck;
 
+    struct VM;
+    struct ObjStruct;
+
+    // Ce qu'un OP_INVOKE a trouvé la dernière fois (un cache dans l'instruction) :
+    // la même sorte d'objet appelle la même méthode sans la chercher.
+    typedef Value (*NativeMethod)(struct VM *vm, Value self, int argc, Value *args);
+    typedef struct{
+        int type;                   // l'ObjType du receveur (list, str, enum ou instance), -1 : vide
+        NativeMethod native;        // une méthode de list, str ou enum
+        struct ObjStruct *structure;    // une instance : sa structure...
+        uint32_t epoch;             // ... tant qu'aucune méthode n'a été ajoutée depuis (vm->method_epoch)
+        int field;                  // l'attribut appelé (`o.f()` avec f une fonction), ou -1
+        Value method;               // sinon la méthode de la structure
+    }InvokeCache;
+
     typedef struct{
         int count;
         int capacity;
@@ -159,6 +195,9 @@
         TypeCheck *checks;
         int check_count;
         int check_capacity;
+        InvokeCache *caches;
+        int cache_count;
+        int cache_capacity;
     }Chunk;
 
     void chunk_init(Chunk *chunk);
@@ -167,6 +206,8 @@
     // Retourne le numéro de la constante. Une même chaîne n'est rangée qu'une fois.
     int chunk_add_constant(Chunk *chunk, Value value);
     int chunk_add_check(Chunk *chunk, TypeCheck check);
+    // Une case vide de cache pour un OP_INVOKE.
+    int chunk_add_cache(Chunk *chunk);
 
     // Le nom d'une instruction, pour le désassembleur.
     const char *opcode_name(OpCode op);

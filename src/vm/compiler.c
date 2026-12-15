@@ -541,7 +541,7 @@ static void emit_store_name(Compiler *c, Name *name, ast_t *node){
     switch(name->kind){
         case NAME_LOCAL: emit_op_u8(c,OP_SET_LOCAL_POP,name->index,node); return;
         case NAME_UPVALUE: emit_op_u8(c,OP_SET_UPVALUE,name->index,node); break;
-        default: emit_op_u16(c,OP_SET_GLOBAL,name->index,node); break;
+        default: emit_op_u16(c,OP_SET_GLOBAL_POP,name->index,node); return;
     }
     emit_op(c,OP_POP,node);
 }
@@ -989,13 +989,63 @@ static void compile_logical(Compiler *c, ast_t *node){
     }
 }
 
+static bool is_literal(ast_t *node){
+    return node->type == AST_NUMBER || node->type == AST_STRING || node->type == AST_CHAR;
+}
+
+// Les deux côtés d'un opérateur. Une locale suivie d'une locale ou d'une
+// constante tient en une instruction (OP_GET_LOCAL2, OP_GET_LOCAL_CONSTANT).
+static void compile_operands(Compiler *c, ast_t *left, ast_t *right){
+    if(left->type != AST_VARIABLE){
+        compile_expr(c,left);
+        compile_expr(c,right);
+        return;
+    }
+    Name name = resolve_name(c,left->variable_name,left);
+    if(name.kind != NAME_LOCAL){
+        emit_get_name(c,&name,left);
+        compile_expr(c,right);
+        return;
+    }
+    if(is_literal(right)){
+        emit_op_u8(c,OP_GET_LOCAL_CONSTANT,name.index,left);
+        emit_u16(c,make_constant(c,constant_of(c,right),right),right);
+        return;
+    }
+    if(right->type == AST_VARIABLE){
+        Name other = resolve_name(c,right->variable_name,right);
+        if(other.kind == NAME_LOCAL){
+            emit_op_u8(c,OP_GET_LOCAL2,name.index,left);
+            emit_byte(c,(uint8_t)other.index,right);
+            return;
+        }
+        emit_get_name(c,&name,left);
+        emit_get_name(c,&other,right);
+        return;
+    }
+    emit_get_name(c,&name,left);
+    compile_expr(c,right);
+}
+
+// Une comparaison qui décide d'un saut : un seul OP_..._JUMP.
+static OpCode compare_jump_op(TokenEnum op){
+    switch(op){
+        case TOKEN_EQUAL_EQUAL: return OP_EQUAL_JUMP;
+        case TOKEN_DIF: return OP_NOT_EQUAL_JUMP;
+        case TOKEN_INF: return OP_LESS_JUMP;
+        case TOKEN_INF_EQUAL: return OP_LESS_EQUAL_JUMP;
+        case TOKEN_SUP: return OP_GREATER_JUMP;
+        case TOKEN_SUP_EQUAL: return OP_GREATER_EQUAL_JUMP;
+        default: return OP_COUNT;
+    }
+}
+
 static void compile_binop(Compiler *c, ast_t *node){
     if(node->op == TOKEN_AND || node->op == TOKEN_OR){
         compile_logical(c,node);
         return;
     }
-    compile_expr(c,node->left);
-    compile_expr(c,node->right);
+    compile_operands(c,node->left,node->right);
     emit_op(c,binary_op(node->op),node);
 }
 
@@ -1016,6 +1066,31 @@ static void compile_condition(Compiler *c, ast_t *node, JumpList *false_jumps){
     if(node->type == AST_BINOP && node->op == TOKEN_AND){
         compile_condition(c,node->left,false_jumps);
         compile_condition(c,node->right,false_jumps);
+        return;
+    }
+    if(node->type == AST_BINOP && node->op == TOKEN_INF && node->left->type == AST_VARIABLE){
+        Name name = resolve_name(c,node->left->variable_name,node->left);
+        if(name.kind == NAME_LOCAL && node->right->type == AST_NUMBER){
+            emit_op_u8(c,OP_LESS_LOCAL_CONSTANT_JUMP,name.index,node->left);
+            emit_u16(c,make_constant(c,constant_of(c,node->right),node->right),node->right);
+            jump_list_add(false_jumps,current_chunk(c)->count);
+            emit_u16(c,0xFFFF,node);
+            return;
+        }
+        if(name.kind == NAME_LOCAL && node->right->type == AST_VARIABLE){
+            Name other = resolve_name(c,node->right->variable_name,node->right);
+            if(other.kind == NAME_LOCAL){
+                emit_op_u8(c,OP_LESS_LOCALS_JUMP,name.index,node->left);
+                emit_byte(c,(uint8_t)other.index,node->right);
+                jump_list_add(false_jumps,current_chunk(c)->count);
+                emit_u16(c,0xFFFF,node);
+                return;
+            }
+        }
+    }
+    if(node->type == AST_BINOP && compare_jump_op(node->op) != OP_COUNT){
+        compile_operands(c,node->left,node->right);
+        jump_list_add(false_jumps,emit_jump(c,compare_jump_op(node->op),node));
         return;
     }
     compile_expr(c,node);
@@ -1049,6 +1124,10 @@ static void emit_invoke(Compiler *c, ast_t *node, ObjString *name, ast_t *callee
     emit_op(c,OP_INVOKE,node);
     emit_u16(c,make_constant(c,OBJ_VAL(name),callee),callee);
     emit_byte(c,(uint8_t)node->function_call_args->Size,node);
+    int cache = chunk_add_cache(current_chunk(c));
+    if(cache > UINT16_MAX)
+        visitor_error(node,"trop d'appels de méthode dans une fonction");
+    emit_u16(c,cache,node);
 }
 
 /**
@@ -1341,9 +1420,19 @@ static void compile_assignement(Compiler *c, ast_t *node){
         emit_u16(c,make_constant(c,constant_of(c,node->assignement_value),node),node);
         return;
     }
-    if(compound)
-        emit_get_name(c,&name,target);
-    compile_assigned_value(c,node);
+    if(compound && node->op == TOKEN_PLUS && (name.kind == NAME_LOCAL || name.kind == NAME_GLOBAL)){
+        // `s += e` : la variable peut garder sa chaîne et l'agrandir (OP_APPEND).
+        if(name.kind == NAME_LOCAL)
+            emit_op_u8(c,OP_GET_LOCAL_OWN,name.index,target);
+        else
+            emit_op_u16(c,OP_GET_GLOBAL_OWN,name.index,target);
+        compile_expr(c,node->assignement_value);
+        emit_op(c,OP_APPEND,node);
+    }else{
+        if(compound)
+            emit_get_name(c,&name,target);
+        compile_assigned_value(c,node);
+    }
     if(name.kind != NAME_GLOBAL)
         emit_check(c,CHECK_VARIABLE,name.type,name.name,target);
     emit_store_name(c,&name,target);

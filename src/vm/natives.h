@@ -20,6 +20,8 @@
     // `liste.append(x)`, `texte.split(",")`, `Couleur.values()`...
     // `found` reste false si ce type n'a pas cette méthode.
     Value natives_call_method(VM *vm, Value receiver, ObjString *name, int argc, Value *args, bool *found);
+    // La méthode elle-même, pour le cache des OP_INVOKE. NULL si ce type ne l'a pas.
+    NativeMethod natives_find_method(Value receiver, ObjString *name);
 
     // Les types écrits avec `::`. TYPE_NAMED est cherché dans les globales de `module`.
     bool typer_check(VM *vm, ObjModule *module, Value value, TypeRef *type);

@@ -91,20 +91,34 @@
         int length;
         uint32_t hash;      // pas encore calculé pour un long texte : string_get_hash
         bool interned;
+        // `s += x` peut agrandir la chaîne sur place quand rien d'autre ne la voit.
+        // Seul OP_APPEND (et OP_ADD_LOCAL) pose unique, dans une chaîne qu'il vient
+        // de créer et qui n'est rangée que dans une variable. Toute lecture de la
+        // variable (OP_GET_LOCAL...) l'enlève : la chaîne est alors partagée.
+        bool unique;
+        int capacity;       // les octets alloués pour le texte (sans le '\0'), >= length
         char chars[];
     };
+
+    // Une valeur lue dans une variable va peut-être ailleurs : sa chaîne n'est plus unique.
+    static inline void value_share(Value value){
+        if(value.type == VAL_OBJ && value.as.obj->type == OBJ_STRING)
+            ((ObjString*)value.as.obj)->unique = false;
+    }
 
     // Les noms : copie le texte, ou retourne la chaîne internée qui a ce texte.
     // Les clés d'une Table viennent toujours d'ici.
     ObjString *string_copy(struct VM *vm, const char *chars, int length);
     ObjString *string_from(struct VM *vm, const char *chars);
     // Un texte construit pendant l'exécution (concaténation, format, input, split...) :
-    // interné s'il est court, sinon une nouvelle chaîne dont le hash attend d'être utile.
+    // jamais interné. Un texte court peut redonner une chaîne déjà faite (vm->string_cache).
     ObjString *string_new(struct VM *vm, const char *chars, int length);
     // Une chaîne neuve, non internée, de `length` octets que l'appelant remplit
     // (chars[length] vaut déjà '\0'). Pour construire un long texte sans copie :
-    // un texte court passe plutôt par string_new, qui l'interne.
+    // un texte court passe plutôt par string_new.
     ObjString *string_reserve(struct VM *vm, int length);
+    // Comme string_reserve, avec de la place pour `capacity` octets de texte.
+    ObjString *string_reserve_capacity(struct VM *vm, int length, int capacity);
     uint32_t string_hash(const char *chars, int length);
     uint32_t string_get_hash(ObjString *string);
     // Même texte : la même adresse, ou la même longueur et les mêmes octets.
@@ -248,7 +262,7 @@
         donc ses valeurs dans un simple tableau, et `p.x` est la case 0 si x est
         le premier attribut.
     */
-    typedef struct{
+    typedef struct ObjStruct{
         Obj obj;
         ObjString *name;
         ast_t *definition;

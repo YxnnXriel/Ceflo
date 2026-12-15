@@ -60,7 +60,7 @@ Obj *vm_allocate_object(VM *vm, size_t size, ObjType type){
 // La taille passée à vm_allocate_object.
 static size_t object_size(Obj *object){
     switch(object->type){
-        case OBJ_STRING: return sizeof(ObjString) + (size_t)((ObjString*)object)->length + 1;
+        case OBJ_STRING: return sizeof(ObjString) + (size_t)((ObjString*)object)->capacity + 1;
         case OBJ_LIST: return sizeof(ObjList);
         case OBJ_MAP: return sizeof(ObjMap);
         case OBJ_FUNCTION: return sizeof(ObjFunction);
@@ -192,6 +192,11 @@ static void gc_mark_type(VM *vm, TypeRef *type){
 
 static void gc_mark_chunk(VM *vm, Chunk *chunk){
     gc_mark_array(vm,chunk->constants.values,chunk->constants.count);
+    // Un cache garde sa structure en vie : une autre ne peut pas prendre son adresse.
+    for(int i = 0; i < chunk->cache_count; i++){
+        gc_mark_object(vm,(Obj*)chunk->caches[i].structure);
+        gc_mark_value(vm,chunk->caches[i].method);
+    }
     for(int i = 0; i < chunk->check_count; i++){
         gc_mark_type(vm,&chunk->checks[i].type);
         gc_mark_object(vm,(Obj*)chunk->checks[i].subject);
@@ -361,6 +366,10 @@ void gc_collect(VM *vm){
         gc_blacken(vm,vm->gray_stack[vm->gray_count]);
     }
     gc_remove_white_strings(&vm->strings);
+    for(int i = 0; i < STRING_CACHE_SIZE; i++){
+        if(vm->string_cache[i] != NULL && !vm->string_cache[i]->obj.marked)
+            vm->string_cache[i] = NULL;
+    }
     gc_sweep(vm);
 
     vm->next_gc = vm->bytes_allocated * GC_GROW_FACTOR;

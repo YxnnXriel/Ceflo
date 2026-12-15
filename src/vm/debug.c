@@ -82,6 +82,20 @@ static const char *opcode_names[OP_COUNT] = {
     [OP_EXPORT] = "EXPORT",
     [OP_SET_LOCAL_POP] = "SET_LOCAL_POP",
     [OP_ADD_LOCAL] = "ADD_LOCAL",
+    [OP_GET_LOCAL_OWN] = "GET_LOCAL_OWN",
+    [OP_GET_GLOBAL_OWN] = "GET_GLOBAL_OWN",
+    [OP_APPEND] = "APPEND",
+    [OP_GET_LOCAL2] = "GET_LOCAL2",
+    [OP_GET_LOCAL_CONSTANT] = "GET_LOCAL_CONSTANT",
+    [OP_SET_GLOBAL_POP] = "SET_GLOBAL_POP",
+    [OP_LESS_LOCALS_JUMP] = "LESS_LOCALS_JUMP",
+    [OP_LESS_LOCAL_CONSTANT_JUMP] = "LESS_LOCAL_K_JUMP",
+    [OP_LESS_JUMP] = "LESS_JUMP",
+    [OP_LESS_EQUAL_JUMP] = "LESS_EQUAL_JUMP",
+    [OP_GREATER_JUMP] = "GREATER_JUMP",
+    [OP_GREATER_EQUAL_JUMP] = "GREATER_EQUAL_JUMP",
+    [OP_EQUAL_JUMP] = "EQUAL_JUMP",
+    [OP_NOT_EQUAL_JUMP] = "NOT_EQUAL_JUMP",
     [OP_GET_SELF_FIELD] = "GET_SELF_FIELD",
     [OP_SET_SELF_FIELD] = "SET_SELF_FIELD",
     [OP_TRY] = "TRY",
@@ -162,7 +176,8 @@ static int named_call(Chunk *chunk, OpCode op, int offset){
     printf("%-18s %4d  ",opcode_name(op),k);
     print_constant(chunk->constants.values[k]);
     printf("  (%d args)\n",chunk->code[offset + 3]);
-    return offset + 4;
+    // OP_INVOKE a en plus la case de son cache (u16).
+    return op == OP_INVOKE ? offset + 6 : offset + 4;
 }
 
 static const char *type_kind_name(TypeRef *type){
@@ -231,6 +246,8 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return constant_operand(chunk,op,offset);
 
         case OP_GET_GLOBAL:
+        case OP_GET_GLOBAL_OWN:
+        case OP_SET_GLOBAL_POP:
         case OP_SET_GLOBAL:
         case OP_DEFINE_GLOBAL:
         case OP_LIST:
@@ -238,6 +255,7 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return short_operand(chunk,op,offset);
 
         case OP_GET_LOCAL:
+        case OP_GET_LOCAL_OWN:
         case OP_SET_LOCAL:
         case OP_GET_UPVALUE:
         case OP_SET_UPVALUE:
@@ -251,6 +269,12 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
 
         case OP_JUMP:
         case OP_JUMP_IF_FALSE:
+        case OP_LESS_JUMP:
+        case OP_LESS_EQUAL_JUMP:
+        case OP_GREATER_JUMP:
+        case OP_GREATER_EQUAL_JUMP:
+        case OP_EQUAL_JUMP:
+        case OP_NOT_EQUAL_JUMP:
         case OP_SET_INDEX:
         case OP_TRY:
             return jump_operand(chunk,op,1,offset);
@@ -273,6 +297,25 @@ int chunk_disassemble_instruction(Chunk *chunk, int offset){
             return offset + 4;
         }
 
+        case OP_LESS_LOCALS_JUMP:{
+            int distance = read_u16(chunk,offset + 3);
+            printf("%-18s %4d %4d  -> %04d\n",opcode_name(op),chunk->code[offset + 1],chunk->code[offset + 2],offset + 5 + distance);
+            return offset + 5;
+        }
+        case OP_LESS_LOCAL_CONSTANT_JUMP:{
+            int k = read_u16(chunk,offset + 2);
+            int distance = read_u16(chunk,offset + 4);
+            printf("%-18s %4d %4d  ",opcode_name(op),chunk->code[offset + 1],k);
+            print_constant(chunk->constants.values[k]);
+            printf("  -> %04d\n",offset + 6 + distance);
+            return offset + 6;
+        }
+
+        case OP_GET_LOCAL2:
+            printf("%-18s %4d %4d\n",opcode_name(op),chunk->code[offset + 1],chunk->code[offset + 2]);
+            return offset + 3;
+
+        case OP_GET_LOCAL_CONSTANT:
         case OP_ADD_LOCAL:{
             int k = read_u16(chunk,offset + 2);
             printf("%-18s %4d %4d  ",opcode_name(op),chunk->code[offset + 1],k);
