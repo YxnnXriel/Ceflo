@@ -4,5 +4,13 @@ Ceflo
 Ceflo_asan
 Ceflo_stress
 Ceflo_val
+Ceflo_ref
 *.vsix
 test.cf
+*.dSYM/
+
+build/
+
+# Ce que le lecteur compile en suivant le livre
+livre/essais/**/*.o
+livre/essais/**/*.so

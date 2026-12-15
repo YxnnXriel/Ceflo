@@ -2,14 +2,21 @@
 
 #include "include/modules.h"
 #include "include/os.h"
+#include "include/console.h"
 
 static void os_module(visitor_t *visitor, scope_t *scope){
     (void)visitor;
     os_define_all(scope);
 }
 
+static void console_module(visitor_t *visitor, scope_t *scope){
+    (void)visitor;
+    console_define_all(scope);
+}
+
 static const standard_module_t Standard_List[] = {
     {"os.cf",&os_module},
+    {"console.cf",&console_module},
     {"json.cf",&json_define_all},
     {"http.cf",&http_define_all},
     {"math.cf",&math_define_all},
