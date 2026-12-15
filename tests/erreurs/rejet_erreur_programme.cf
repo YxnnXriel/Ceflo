@@ -1,0 +1,7 @@
+// attendu: erreur: division par zéro
+async func f() {
+    await sleep(1)
+    return 1 / 0
+}
+f()
+println("le script continue")

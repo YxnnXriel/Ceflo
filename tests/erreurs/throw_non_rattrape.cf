@@ -1,0 +1,2 @@
+// attendu: erreur: boum
+throw "boum"

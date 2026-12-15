@@ -1,0 +1,104 @@
+import http
+
+var app = http.router()
+app.get("/", lfunc(req) { return "Bonjour" })
+app.get("/users/:id", async lfunc(req) {
+    await sleep(5)
+    return http.json({ id: req.params.id, query: req.query })
+})
+app.post("/echo", lfunc(req) {
+    return { status: 201, headers: { "X-Methode": req.method }, body: req.json() }
+})
+app.put("/texte", lfunc(req) { return http.text(req.body.upper(), 202) })
+app.get("/page", lfunc(req) { return http.html("<h1>titre</h1>") })
+app.get("/ailleurs", lfunc(req) { return http.redirect("/") })
+app.get("/erreur", lfunc(req) { return 1 / 0 })
+app.get("/rien", lfunc(req) { return none })
+app.get("/liste", lfunc(req) { return [1, 2, 3] })
+app.get("/entetes", lfunc(req) { return req.headers["x-perso"] })
+app.get("/fichiers/*", lfunc(req) { return req.params["*"] })
+app.all("/tout", lfunc(req) { return req.method })
+
+var serveur = http.serve({ port: 0, host: "127.0.0.1" }, app)
+var base = "http://127.0.0.1:" + serveur.port
+println(type(serveur), " ", serveur.port > 0)
+
+func montre(r) {
+    println(r.status, " ", r.ok, " ", r.headers["content-type"], " [", r.body, "]")
+}
+
+montre(await http.fetch(base + "/"))
+var r = await http.fetch(base + "/users/42?x=1&nom=a%20b+c")
+montre(r)
+println(r.json().id, " ", r.json().query.nom)
+r = await http.fetch(base + "/echo", { method: "POST", body: { a: [1, 2] } })
+montre(r)
+println(r.headers["x-methode"])
+montre(await http.fetch(base + "/texte", { method: "PUT", body: "minuscules" }))
+montre(await http.fetch(base + "/page"))
+r = await http.fetch(base + "/ailleurs")
+println(r.status, " ", r.headers.location)
+montre(await http.fetch(base + "/erreur"))
+montre(await http.fetch(base + "/rien"))
+montre(await http.fetch(base + "/liste"))
+montre(await http.fetch(base + "/entetes", { headers: { "X-Perso": "valeur" } }))
+montre(await http.fetch(base + "/fichiers/a/b%20c.txt"))
+montre(await http.fetch(base + "/tout", { method: "DELETE" }))
+montre(await http.fetch(base + "/absent"))
+montre(await http.fetch(base + "/echo"))
+r = await http.fetch(base + "/", { method: "HEAD" })
+println(r.status, " [", r.body, "] ", r.headers["content-length"])
+
+// Les requêtes avancent en même temps : chaque connexion a sa fibre
+var toutes = []
+for var i = 0; i < 30; i += 1 {
+    toutes.append(http.fetch(base + "/users/" + i))
+}
+var reponses = await Promise.all(toutes)
+println(reponses.lenght(), " ", reponses.map(lfunc(r) { return r.json().id }).join(","))
+
+// Un gestionnaire simple, sans routeur
+var simple = http.serve({ port: 0, host: "127.0.0.1" }, async lfunc(req) {
+    return { methode: req.method, chemin: req.path, corps: req.body }
+})
+println((await http.fetch("http://127.0.0.1:" + simple.port + "/x", { method: "POST", body: "abc" })).body)
+simple.close()
+println(simple.closed)
+
+// Les erreurs du client
+try { await http.fetch("http://127.0.0.1:1/") } catch e { println(e.message.starts_with("`fetch` : connexion impossible")) }
+try { await http.fetch("https://exemple.com/") } catch e { println(e.message) }
+try { await http.fetch("ftp://exemple.com/") } catch e { println(e.message) }
+
+// Les outils
+println(http.encode("a b/é"), " ", http.decode("a%20b%2F%C3%A9"), " ", http.parse_query("?a=1&b=x+y"))
+println(http.file("absent.txt").status, " ", http.file("module_http.cf").headers["Content-Type"])
+
+// Les middlewares passent avant les routes, et peuvent répondre à leur place
+var app2 = http.router()
+var journal = []
+app2.use(lfunc(req) { journal.append(req.method + " " + req.path) })
+app2.use(async lfunc(req) {
+    await sleep(1)
+    if req.headers.authorization != "secret" { return { status: 401, body: "refusé" } }
+})
+app2.get("/prive", lfunc(req) { return "bienvenue" })
+// Les fichiers d'un dossier, sans jamais en sortir
+app2.get("/statique/*", http.static("modules"))
+var serveur2 = http.serve({ port: 0, host: "127.0.0.1" }, app2)
+var base2 = "http://127.0.0.1:" + serveur2.port
+montre(await http.fetch(base2 + "/prive"))
+var avec = { headers: { Authorization: "secret" } }
+montre(await http.fetch(base2 + "/prive", avec))
+r = await http.fetch(base2 + "/statique/outils.cf", avec)
+println(r.status, " ", r.headers["content-type"], " ", r.body.lines()[0])
+println((await http.fetch(base2 + "/statique/geometrie/formes.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/../async.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/%2e%2e/async.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/absent.cf", avec)).status)
+println((await http.fetch(base2 + "/statique/geometrie", avec)).status)
+println(journal)
+serveur2.close()
+
+serveur.close()
+println("fin")

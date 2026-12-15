@@ -22,6 +22,10 @@ bool token_owns_value(TokenEnum type){
     return type <= TOKEN_STRING;
 }
 
+bool token_is_keyword(TokenEnum type){
+    return type >= TOKEN_FOR && type <= TOKEN_THROW;
+}
+
 void freeToken(token_t *token){
     if(token_owns_value(token->type))
         free(token->value);

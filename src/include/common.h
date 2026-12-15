@@ -31,5 +31,8 @@
     // Garde-fou de la pile C : un interpréteur récursif ne doit jamais segfault.
     void ceflo_stack_init(void);
     bool ceflo_stack_exceeded(void);
+    // Une fibre a sa propre pile : base est son haut, limit sa taille utilisable.
+    void ceflo_stack_get(char **base, size_t *limit);
+    void ceflo_stack_set(char *base, size_t limit);
 
 #endif

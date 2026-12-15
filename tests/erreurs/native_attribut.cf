@@ -1,0 +1,2 @@
+// attendu: erreur: `Promise` n'a pas d'attribut `valeur`
+println(Promise.resolve(1).valeur)

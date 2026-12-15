@@ -1,0 +1,5 @@
+// attendu: erreur: perdu
+async func f() {
+    throw "perdu"
+}
+f()

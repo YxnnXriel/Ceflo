@@ -1,0 +1,36 @@
+Server true
+200 true text/plain; charset=utf-8 [Bonjour]
+200 true application/json; charset=utf-8 [{"id":"42","query":{"x":"1","nom":"a b c"}}]
+42 a b c
+201 true application/json; charset=utf-8 [{"a":[1,2]}]
+POST
+202 true text/plain; charset=utf-8 [MINUSCULES]
+200 true text/html; charset=utf-8 [<h1>titre</h1>]
+302 /
+500 false text/plain; charset=utf-8 [erreur interne du serveur]
+204 true none []
+200 true application/json; charset=utf-8 [[1,2,3]]
+200 true text/plain; charset=utf-8 [valeur]
+200 true text/plain; charset=utf-8 [a/b c.txt]
+200 true text/plain; charset=utf-8 [DELETE]
+404 false text/plain; charset=utf-8 [introuvable]
+405 false text/plain; charset=utf-8 [méthode non autorisée]
+200 [] 7
+30 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29
+{"methode":"POST","chemin":"/x","corps":"abc"}
+true
+true
+`fetch` : https n'est pas pris en charge, seulement http://
+`fetch` : l'adresse doit commencer par http:// (`ftp://exemple.com/`)
+a%20b%2F%C3%A9 a b/é { "a" : "1" , "b" : "x y" }
+404 text/plain; charset=utf-8
+401 false text/plain; charset=utf-8 [refusé]
+200 true text/plain; charset=utf-8 [bienvenue]
+200 text/plain; charset=utf-8 println("outils chargé")
+200
+404
+404
+404
+404
+[ "GET /prive" , "GET /prive" , "GET /statique/outils.cf" , "GET /statique/geometrie/formes.cf" , "GET /statique/../async.cf" , "GET /statique/../async.cf" , "GET /statique/absent.cf" , "GET /statique/geometrie" ]
+fin

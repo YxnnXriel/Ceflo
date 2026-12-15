@@ -55,6 +55,10 @@
         AST_FOR_IN,              // for var a, b in c : for_init, for_condition (c), for_body
         AST_INCLUDE,
         AST_EXPORT,
+        AST_TRY,                 // if_body : le bloc, variable_name : le nom après catch,
+                                 // if_other : le bloc catch, else_body : le bloc finally
+        AST_THROW,               // return_expr : la valeur lancée
+        AST_AWAIT,               // right : la valeur attendue
     }ast_type;
 
     typedef struct AST_STRUCT{
@@ -82,6 +86,7 @@
             struct AST_STRUCT *function_definition_body;
             char *function_definition_return_type_name;
             bool is_define_self;
+            bool is_async;              // async func : l'appel retourne une promesse
 
         /* ======  AST_FUNCTION_CALL, AST_STRUCT, AST_TYPE_CALL ====== */
             char *function_call_name;
@@ -132,6 +137,7 @@
         /* ======  include ====== */
             bool is_dll;
             bool is_import_all;
+            bool is_namespace;          // import os : le module entier dans un map
 
         /* ======  compound, list, include, export ====== */
             list_t *list_compound;

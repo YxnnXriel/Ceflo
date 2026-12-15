@@ -1,0 +1,4 @@
+// attendu: erreur de syntaxe: `throw` attend une valeur sur la même ligne
+func f() {
+    throw
+}

@@ -39,6 +39,21 @@
     // Garde un objet en vie jusqu'à la fin du programme.
     void gc_root(void *object);
 
+    // Pendant un marquage : garde cet objet en vie (pour les classes natives et les marqueurs).
+    void gc_mark_value(void *object);
+    // Une fonction appelée à chaque marquage, pour les valeurs gardées hors des portées.
+    void gc_add_marker(void (*marker)(void));
+
+    /*
+        Chaque fibre (async.c) a sa propre pile de temporaires : une fibre endormie
+        garde les siennes pendant que les autres avancent. Le marquage les parcourt toutes.
+    */
+    typedef struct GC_TEMPS gc_temps_t;
+    gc_temps_t *gc_temps_new(void);
+    // Change la pile courante et retourne l'ancienne. NULL est la pile du programme principal.
+    gc_temps_t *gc_temps_switch(gc_temps_t *temps);
+    void gc_temps_free(gc_temps_t *temps);
+
     void gc_free_all(void);
 
 #endif

@@ -24,8 +24,10 @@ static _Noreturn void value_expr_error(ast_t *node, value_t *left, TokenEnum op,
 static value_t *value_concat(visitor_t *visitor, value_t *left, value_t *right){
     buffer_t buffer;
     newBuffer(&buffer);
+    error_hold(&buffer,error_release_buffer);
     Value_to_buffer(visitor,&buffer,left);
     Value_to_buffer(visitor,&buffer,right);
+    error_drop(&buffer);
     value_t *result = makeStringLenght(buffer.data,(int)buffer.size);
     Buffer_Free(&buffer);
     return result;

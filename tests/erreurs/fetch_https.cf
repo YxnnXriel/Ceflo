@@ -1,0 +1,3 @@
+// attendu: erreur: `fetch` : https n'est pas pris en charge
+import http
+await http.fetch("https://exemple.com")

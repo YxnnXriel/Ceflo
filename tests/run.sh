@@ -70,7 +70,8 @@ for script in *.cf; do
     expected=$(head -n 1 "$script" | sed 's|^// attendu: ||')
     ceflo "$script" < /dev/null > "$TMP/out" 2> "$TMP/err"
     code=$?
-    actual=$(head -n 1 "$TMP/err")
+    # AddressSanitizer prévient qu'il connaît mal swapcontext : ce n'est pas l'erreur du script.
+    actual=$(grep -v "WARNING: ASan doesn't fully support makecontext/swapcontext" "$TMP/err" | head -n 1)
 
     # Le début du message suffit : la fin peut venir du système.
     case $actual in
@@ -120,6 +121,10 @@ check_exit_code(){
 check_exit_code "main retourne 7" 'func main() { return 7 }' 7
 check_exit_code "main sans return" 'func main(argv::list) : none { }' 0
 check_exit_code "exit dans main" 'func main() { exit(3); return 7 }' 3
+check_exit_code "main async" 'async func main() { await sleep(1); return 5 }' 5
+check_exit_code "exit dans une fibre" 'async func f() { await sleep(1); exit(4) }
+f()
+await sleep(100)' 4
 
 cd "$ROOT/exemple" || exit 1
 

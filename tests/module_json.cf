@@ -1,0 +1,41 @@
+import json
+
+var texte = "{\"nom\": \"Ceflo\", \"version\": 2.5, \"tags\": [\"c\", \"script\"], \"actif\": true, \"rien\": null, \"vide\": {}}"
+var t = json.parse(texte)
+println(t)
+println(t.nom, " ", t.tags[1], " ", t.rien == none)
+
+// Les échappements, l'unicode et les paires de substitution
+println(json.parse("\"a\\nb\\t\\\"c\\\" \\u00e9 \\ud83d\\ude00\""))
+println(json.parse(" [ -1.5e3 , 0 , 1E2 ] "))
+
+// stringify, sur une ligne ou indenté
+println(json.stringify(t))
+println(json.stringify({ liste: [1, [2, 3]], texte: "a\"b\\c\nd" }, 2))
+println(json.stringify([], "\t"), " ", json.stringify({}, 4))
+
+// Les objets s'écrivent avec leurs attributs, les énumérations avec leur valeur
+enum Niveau { BAS = "bas", HAUT = "haut" }
+struct Point {
+    var x = 1
+    var y::int = 2
+    const ORIGINE = 0
+    func norme() { return x + y }
+}
+println(json.stringify({ point: new Point(), niveau: Niveau.HAUT, [Niveau.BAS]: 'c', 3: none }))
+
+// Un aller-retour garde la valeur
+var donnees = { a: [1, 2.25, -3], b: { c: "é" }, d: [true, false, none] }
+println(json.parse(json.stringify(donnees)) == donnees, " ", json.stringify(json.parse(json.stringify(donnees))) == json.stringify(donnees))
+
+// Les erreurs
+for var mauvais in ["{", "[1,]", "{\"a\" 1}", "tru", "\"abc", "1 2", "", "{a: 1}", "\"\\x\""] {
+    try { json.parse(mauvais) } catch e { println(e.message) }
+}
+var boucle = [1]
+boucle.append(boucle)
+try { json.stringify(boucle) } catch e { println(e.message) }
+try { json.stringify({ f: println }) } catch e { println(e.message) }
+
+from json import [stringify]
+println(stringify("importé"))

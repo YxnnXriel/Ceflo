@@ -17,9 +17,22 @@ static gc_object_t *all_objects;
 static size_t bytes_allocated;
 static size_t next_collection = GC_FIRST_THRESHOLD;
 
-static gc_stack_t temps;
+struct GC_TEMPS{
+    gc_stack_t stack;
+    struct GC_TEMPS *previous;
+    struct GC_TEMPS *next;
+};
+
+static gc_stack_t main_temps;
+static gc_stack_t *temps = &main_temps;
+static gc_temps_t *fiber_temps;      // toutes les piles des fibres vivantes
+static gc_temps_t *current_temps;    // NULL : le programme principal
 static gc_stack_t roots;
 static gc_stack_t gray;
+
+#define MAX_MARKERS 16
+static void (*markers[MAX_MARKERS])(void);
+static int marker_count;
 
 static pool_t pools[2];   // un réservoir par gc_kind : toutes les valeurs ont la même taille
 
@@ -69,6 +82,13 @@ static void gc_trace_value(value_t *value){
         case ENUM_VALUE:
             gc_mark(value->as.enumItem.owner);
             break;
+        case BUILTIN:
+            gc_mark(value->as.builtinValue.bound);
+            break;
+        case NATIVE:
+            if(value->as.nativeValue.klass->trace != NULL)
+                value->as.nativeValue.klass->trace(value->as.nativeValue.data);
+            break;
         default:
             break;
     }
@@ -85,8 +105,14 @@ static void gc_trace_scope(scope_t *scope){
 static void gc_mark_all(void){
     for(size_t i = 0; i < roots.size; i++)
         gc_mark(roots.items[i]);
-    for(size_t i = 0; i < temps.size; i++)
-        gc_mark(temps.items[i]);
+    for(size_t i = 0; i < main_temps.size; i++)
+        gc_mark(main_temps.items[i]);
+    for(gc_temps_t *fiber = fiber_temps; fiber != NULL; fiber = fiber->next){
+        for(size_t i = 0; i < fiber->stack.size; i++)
+            gc_mark(fiber->stack.items[i]);
+    }
+    for(int i = 0; i < marker_count; i++)
+        markers[i]();
 
     while(gray.size > 0){
         gc_object_t *object = gray.items[--gray.size];
@@ -160,7 +186,7 @@ void *gc_alloc(size_t size, gc_kind kind){
     all_objects = object;
     bytes_allocated += size;
 
-    gc_stack_push(&temps,object);
+    gc_stack_push(temps,object);
     return object;
 }
 
@@ -169,15 +195,59 @@ void gc_add_bytes(size_t bytes){
 }
 
 size_t gc_temp_mark(void){
-    return temps.size;
+    return temps->size;
 }
 
 void gc_temp_reset(size_t mark){
-    temps.size = mark;
+    temps->size = mark;
 }
 
 void gc_temp_push(void *object){
-    gc_stack_push(&temps,object);
+    gc_stack_push(temps,object);
+}
+
+void gc_mark_value(void *object){
+    gc_mark(object);
+}
+
+void gc_add_marker(void (*marker)(void)){
+    for(int i = 0; i < marker_count; i++){
+        if(markers[i] == marker)
+            return;
+    }
+    if(marker_count < MAX_MARKERS)
+        markers[marker_count++] = marker;
+}
+
+gc_temps_t *gc_temps_new(void){
+    gc_temps_t *fiber = ceflo_alloc(sizeof(*fiber));
+    fiber->next = fiber_temps;
+    if(fiber_temps != NULL)
+        fiber_temps->previous = fiber;
+    fiber_temps = fiber;
+    return fiber;
+}
+
+gc_temps_t *gc_temps_switch(gc_temps_t *fiber){
+    gc_temps_t *old = current_temps;
+    current_temps = fiber;
+    temps = fiber != NULL ? &fiber->stack : &main_temps;
+    return old;
+}
+
+void gc_temps_free(gc_temps_t *fiber){
+    if(fiber == NULL)
+        return;
+    if(fiber->previous != NULL)
+        fiber->previous->next = fiber->next;
+    else
+        fiber_temps = fiber->next;
+    if(fiber->next != NULL)
+        fiber->next->previous = fiber->previous;
+    if(current_temps == fiber)
+        gc_temps_switch(NULL);
+    free(fiber->stack.items);
+    free(fiber);
 }
 
 void gc_root(void *object){
@@ -190,10 +260,14 @@ void gc_free_all(void){
         gc_free_object(all_objects);
         all_objects = next;
     }
-    free(temps.items);
+    while(fiber_temps != NULL)
+        gc_temps_free(fiber_temps);
+    free(main_temps.items);
     free(roots.items);
     free(gray.items);
-    temps = (gc_stack_t){0};
+    main_temps = (gc_stack_t){0};
+    temps = &main_temps;
+    marker_count = 0;
     roots = (gc_stack_t){0};
     gray = (gc_stack_t){0};
     pool_free_all(&pools[GC_VALUE]);

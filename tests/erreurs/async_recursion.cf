@@ -1,0 +1,3 @@
+// attendu: erreur: trop d'appels async imbriqués
+async func f(n) { return await f(n + 1) }
+await f(0)
