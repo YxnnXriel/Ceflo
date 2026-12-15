@@ -10,9 +10,14 @@ export CEFLO_TEST_RESULTAT="$TMP/resultat"
 
 # `code` rend la main tout de suite : il faut lancer le vrai programme, et attendre qu'il finisse.
 CODE=$(dirname "$(readlink -f "$(command -v code)")")/../code
+[ -x "$CODE" ] || CODE=$(dirname "$(readlink -f "$(command -v code)")")/../../../MacOS/Code
 [ -x "$CODE" ] || CODE=/usr/share/code/code
 
-xvfb-run -a "$CODE" \
+# Linux sans écran : xvfb-run fournit un affichage virtuel. macOS n'en a pas besoin.
+ECRAN=""
+command -v xvfb-run > /dev/null 2>&1 && ECRAN="xvfb-run -a"
+
+$ECRAN "$CODE" \
     --user-data-dir "$TMP/profil" \
     --extensions-dir "$TMP/extensions" \
     --disable-gpu \

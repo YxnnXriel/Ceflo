@@ -1548,13 +1548,17 @@ function generalCompletions(module, scope, offset) {
     return items;
 }
 
+// Linux (ELF) : la table dynamique. macOS (Mach-O) n'en a pas : on lit les symboles
+// globaux définis (-gU), et chaque nom C y porte un `_` en tête.
 function nativeSymbols(file) {
+    const macos = process.platform === "darwin";
+    const args = macos ? ["-gU", file] : ["-D", "--defined-only", file];
     try {
-        const output = execFileSync("nm", ["-D", "--defined-only", file], { encoding: "utf8", timeout: 2000 });
+        const output = execFileSync("nm", args, { encoding: "utf8", timeout: 2000 });
         return output.split("\n")
             .map((line) => line.trim().split(/\s+/))
             .filter((parts) => parts.length === 3 && parts[1] === "T")
-            .map((parts) => parts[2]);
+            .map((parts) => macos ? parts[2].replace(/^_/, "") : parts[2]);
     } catch (error) {
         return [];
     }

@@ -18,13 +18,20 @@ $(EXEC) : $(OBJ)
 	$(CC) $(CFLAGS) -o $@ -c $<
 
 # Les bibliothèques natives : `from @"lib/math/libmath.so" import [mathPi]`
+# Elles appellent des fonctions de Ceflo (native_check_args...). Linux les trouve au
+# chargement ; macOS refuse de lier sans `-undefined dynamic_lookup`.
+LIB_FLAGS = -fPIC -shared
+ifeq ($(shell uname -s),Darwin)
+    LIB_FLAGS += -undefined dynamic_lookup
+endif
+
 libs : lib/math/libmath.so lib/file/libfile.so
 
 lib/math/libmath.so : lib/math/math.c $(HEADERS)
-	$(CC) $(CFLAGS) -fPIC -shared -Isrc/include -o $@ $< -lm
+	$(CC) $(CFLAGS) $(LIB_FLAGS) -Isrc/include -o $@ $< -lm
 
 lib/file/libfile.so : lib/file/file.c $(HEADERS)
-	$(CC) $(CFLAGS) -fPIC -shared -Isrc/include -o $@ $<
+	$(CC) $(CFLAGS) $(LIB_FLAGS) -Isrc/include -o $@ $<
 
 test : $(EXEC) libs
 	tests/run.sh ./$(EXEC)

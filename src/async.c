@@ -20,6 +20,13 @@
  *      erreur fatale, comme une erreur qui n'est pas rattrapée.
  */
 
+/* macOS : les routines ucontext (obsolètes) ne sont déclarées qu’avec _XOPEN_SOURCE ;
+ * _DARWIN_C_SOURCE garde le reste de l’API système visible. */
+#if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#define _DARWIN_C_SOURCE
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
