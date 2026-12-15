@@ -59,14 +59,18 @@ lib/math/libmath.so : lib/math/math.c $(HEADERS)
 lib/file/libfile.so : lib/file/file.c $(HEADERS)
 	$(CC) $(CFLAGS) $(LIB_FLAGS) $(VM_INCLUDES) -o $@ $<
 
-# Ce que la VM n'a pas encore : les modules json et http, map/reduce sur les listes, type().
+# Ce que la VM n'a pas encore : les modules json, http, math et time.
 VM_MANQUE = bibliotheque module_json module_http json_invalide fetch_https serve_port
 
 test : $(EXEC) libs
 	CEFLO_TEST_SKIP="$(VM_MANQUE)" tests/run.sh ./$(EXEC)
 
+# Les différences voulues (docs/VM.md) : Ceflo_ref ne charge pas les .so de la VM, et lit
+# `x += e` dans l'autre ordre. diff.sh les lance et les montre à part.
+REF_DIFFERENT = natif affectation_composee
+
 test-ref : $(EXEC)_ref
-	tests/run.sh ./$(EXEC)_ref
+	CEFLO_TEST_SKIP="$(REF_DIFFERENT)" tests/run.sh ./$(EXEC)_ref
 
 # Chaque test et chaque exemple doit donner la même chose avec la VM et avec l'ancien interpréteur.
 diff : $(EXEC) $(EXEC)_ref libs
