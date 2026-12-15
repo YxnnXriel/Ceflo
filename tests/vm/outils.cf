@@ -1,0 +1,18 @@
+// range, type et assert
+println(range(5), " ", range(2, 5), " ", range(10, 0, -3), " ", range(0), " ", range(3, 1), " ", range(0, 1, 0.25))
+println(type(1), " ", type(1.5), " ", type("a"), " ", type([]), " ", type({}), " ", type(none), " ", type(println), " ", type(lfunc() { return 1 }))
+struct Point { var x = 0 }
+enum Couleur { ROUGE }
+println(type(new Point()), " ", type(Couleur.ROUGE), " ", type('c'), " ", type(true), " ", type(Promise.resolve(1)))
+assert(1 == 1)
+assert(true, "pas affiché")
+
+try { assert(1 == 2, "un et deux") } catch e { println(e.message) }
+try { assert(false) } catch e { println(e.message) }
+try { assert(false, 3) } catch e { println(e.message) }
+try { assert() } catch e { println(e.message) }
+try { range() } catch e { println(e.message) }
+try { range(1, 2, 0) } catch e { println(e.message) }
+try { range("3") } catch e { println(e.message) }
+try { range(0, 1000000000, 1) } catch e { println(e.message) }
+try { type() } catch e { println(e.message) }

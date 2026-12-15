@@ -1,0 +1,64 @@
+// Les méthodes de list qui prennent une fonction, celles qui modifient la liste,
+// celles de map, et lines() des chaînes. Les fonctions créent des objets :
+// le GC peut passer pendant chaque appel.
+var l = [5, 3, 8, 1]
+println(l.map(lfunc(x) { return x * 2 }), " ", l.map(lfunc(x, i) { return i }))
+println(l.reduce(lfunc(a, b) { return a + b }), " ", l.reduce(lfunc(a, b) { return a + b }, 100))
+println(l.find(lfunc(x) { return x > 4 }), " ", l.find_index(lfunc(x) { return x > 6 }), " ", l.find(lfunc(x) { return x > 99 }))
+println(l.some(lfunc(x) { return x == 3 }), " ", l.every(lfunc(x) { return x > 0 }), " ", l.every(lfunc(x) { return x > 3 }))
+println(l.contains(8), " ", l.contains("8"), " ", l.index_of(1), " ", l.index_of(42))
+
+var vus = []
+l.for_each(lfunc(x, i) { vus.append("" + i + ":" + x) })
+println(vus.join(" "))
+
+// Le tri : ordre naturel, fonction qui rend un nombre ou un bool, stabilité
+println(l.copy().sort(), " ", l, " ", l.copy().sort(lfunc(a, b) { return b - a }))
+println(["pomme", "Kiwi", "abricot"].sort(), " ", [3, 1, 2].sort(lfunc(a, b) { return a < b }))
+var gens = [{ n: "a", age: 3 }, { n: "b", age: 1 }, { n: "c", age: 3 }, { n: "d", age: 1 }]
+println(gens.sort(lfunc(x, y) { return x.age - y.age }).map(lfunc(p) { return p.n }).join(""))
+
+// slice, insert, pop, reverse, clear, copy
+println(l.slice(1, -1), " ", l.slice(-2), " ", l.slice(2), " ", l.slice(3, 1), " ", l.slice(-99, 99))
+var m = [1, 2, 3]
+m.insert(0, "a"); m.insert(-1, "b"); m.insert(99, "z")
+println(m)
+println(m.pop(), " ", m, " ", [].pop())
+println(m.reverse(), " ", m)
+var c = m.copy()
+m.clear()
+println(m, " ", c, " ", m.length())
+
+// La fonction modifie la liste pendant le parcours : la taille est relue à chaque tour
+var grandit = [1, 2, 3]
+var doubles = grandit.map(lfunc(x) { if grandit.length() < 5 { grandit.append(x * 10) } return x * 2 })
+println(doubles, " ", grandit)
+
+// Beaucoup d'objets créés pendant les appels
+var grosse = []
+for var i = 0; i < 300; i += 1 { grosse.append(i) }
+var textes = grosse.map(lfunc(x) { return ("n" + x).pad_start(6, "_") })
+println(textes.length(), " ", textes[0], " ", textes[299])
+println(textes.copy().sort(lfunc(a, b) { if a < b { return 1 } return -1 })[0])
+
+// Les maps
+var t = { a: 1, b: 2 }
+println(t.entries(), " ", t.copy().merge({ c: 3, a: 9 }), " ", t)
+var u = t.copy()
+u.clear()
+println(u, " ", t, " ", u.length())
+
+// lines()
+println("l1\nl2\r\nl3".lines(), " ", "".lines(), " ", "a\n".lines(), " ", "\n\nb".lines())
+
+// Les erreurs
+try { [1, "a"].sort() } catch e { println(e.message) }
+try { [1, 2].sort(lfunc(a, b) { return "x" }) } catch e { println(e.message) }
+try { [].reduce(lfunc(a, b) { return a }) } catch e { println(e.message) }
+try { [1].map(3) } catch e { println(e.message) }
+try { [1].find_index("x") } catch e { println(e.message) }
+try { [1].slice(1.5) } catch e { println(e.message) }
+try { [1].insert("0", 2) } catch e { println(e.message) }
+try { [1].reduce() } catch e { println(e.message) }
+try { [1].sort(1, 2) } catch e { println(e.message) }
+try { { a: 1 }.merge([1]) } catch e { println(e.message) }

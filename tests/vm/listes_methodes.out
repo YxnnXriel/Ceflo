@@ -1,0 +1,30 @@
+[ 10 , 6 , 16 , 2 ] [ 0 , 1 , 2 , 3 ]
+17 117
+5 2 none
+true true false
+true false 3 -1
+0:5 1:3 2:8 3:1
+[ 1 , 3 , 5 , 8 ] [ 5 , 3 , 8 , 1 ] [ 8 , 5 , 3 , 1 ]
+[ "Kiwi" , "abricot" , "pomme" ] [ 1 , 2 , 3 ]
+bdac
+[ 3 , 8 ] [ 8 , 1 ] [ 8 , 1 ] [] [ 5 , 3 , 8 , 1 ]
+[ "a" , 1 , 2 , "b" , 3 , "z" ]
+z [ "a" , 1 , 2 , "b" , 3 ] none
+[ 3 , "b" , 2 , 1 , "a" ] [ 3 , "b" , 2 , 1 , "a" ]
+[] [ 3 , "b" , 2 , 1 , "a" ] 0
+[ 2 , 4 , 6 , 20 , 40 ] [ 1 , 2 , 3 , 10 , 20 ]
+300 ____n0 __n299
+__n299
+[ [ "a" , 1 ] , [ "b" , 2 ] ] { "a" : 9 , "b" : 2 , "c" : 3 } { "a" : 1 , "b" : 2 }
+{} { "a" : 1 , "b" : 2 } 0
+[ "l1" , "l2" , "l3" ] [] [ "a" ] [ "" , "" , "b" ]
+`sort` ne sait pas comparer str et number
+`sort` : la fonction doit retourner un nombre, pas str
+`reduce` d'une liste vide a besoin d'une valeur de départ
+`map` attend une fonction, pas number
+`find_index` attend une fonction, pas str
+`slice` attend un index entier
+`insert` attend un argument de type number, pas str
+`reduce` prend 1 ou 2 arguments, mais en reçoit 0
+`sort` prend au plus 1 argument, mais en reçoit 2
+`merge` attend un argument de type map, pas list

@@ -379,3 +379,27 @@ VM_METHOD(method_list_join){
     vm_unprotect(vm,2);
     return from_buffer(vm,"join",&buffer);
 }
+
+// lines() : les lignes, sans leur fin \n ou \r\n
+VM_METHOD(method_str_lines){
+    (void)args;
+    native_check_args(vm,"lines",argc,0);
+
+    vm_protect(vm,&self);
+    Value result = OBJ_VAL(list_new(vm));
+    vm_protect(vm,&result);
+    int start = 0;
+    while(start < AS_STRING(self)->length){
+        const char *text = AS_STRING(self)->chars;
+        int size = AS_STRING(self)->length;
+        const char *newline = memchr(text + start,'\n',(size_t)(size - start));
+        int end = newline != NULL ? (int)(newline - text) : size;
+        int length = end - start;
+        if(length > 0 && text[end - 1] == '\r')
+            length -= 1;
+        list_append(vm,AS_LIST(result),text_value(vm,text + start,length));
+        start = end + 1;
+    }
+    vm_unprotect(vm,2);
+    return result;
+}

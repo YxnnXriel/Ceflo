@@ -159,6 +159,47 @@ static Value core_printf(VM *vm, int argc, Value *args){
 //                          ===================================== $TABLE ==================================================
 
 
+// range(5) donne [0, 1, 2, 3, 4], range(2, 5) [2, 3, 4], range(10, 0, -3) [10, 7, 4, 1]
+static Value core_range(VM *vm, int argc, Value *args){
+    if(argc < 1 || argc > 3)
+        vm_error(vm,"`range` prend de 1 à 3 arguments, mais en reçoit %d",argc);
+    for(int i = 0; i < argc; i++)
+        native_check_type(vm,"range",args[i],"number");
+
+    double start = argc == 1 ? 0 : AS_NUMBER(args[0]);
+    double end = argc == 1 ? AS_NUMBER(args[0]) : AS_NUMBER(args[1]);
+    double step = argc == 3 ? AS_NUMBER(args[2]) : 1;
+    if(step == 0 || !isfinite(step))
+        vm_error(vm,"`range` : le pas ne peut pas être 0");
+    if((end - start) / step > 100000000)
+        vm_error(vm,"`range` : liste trop longue");
+
+    // Le GC ne tourne jamais pendant une allocation : la liste n'a pas besoin d'être protégée.
+    ObjList *result = list_new(vm);
+    for(double x = start; step > 0 ? x < end : x > end; x += step)
+        list_append(vm,result,NUMBER_VAL(x));
+    return OBJ_VAL(result);
+}
+
+// type(3) donne "int", type("a") "str", type(new Point()) "Point"
+static Value core_type(VM *vm, int argc, Value *args){
+    native_check_args(vm,"type",argc,1);
+    const char *name = value_typer_name(args[0]);
+    return OBJ_VAL(string_new(vm,name,(int)strlen(name)));
+}
+
+// assert(condition, "message") : lance une erreur si la condition est fausse
+static Value core_assert(VM *vm, int argc, Value *args){
+    if(argc != 1 && argc != 2)
+        vm_error(vm,"`assert` prend 1 ou 2 arguments, mais en reçoit %d",argc);
+    if(value_is_true(args[0]))
+        return NONE_VAL;
+    if(argc == 2 && IS_STRING(args[1]))
+        vm_error(vm,"%s",AS_STRING(args[1])->chars);
+    vm_error(vm,"`assert` : la condition est fausse");
+}
+
+
 typedef struct{
     const char *name;
     NativeFn function;
@@ -172,6 +213,9 @@ static const core_function Core_List[] = {
     {"printf",&core_printf},
     {"nextInt",&core_nextInt},
     {"exit",&core_exit},
+    {"range",&core_range},
+    {"type",&core_type},
+    {"assert",&core_assert},
     {NULL,NULL}
 };
 

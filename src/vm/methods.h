@@ -1,6 +1,7 @@
 /**
  * @file methods.h
- * @brief les méthodes de str ajoutées dans natives/strings.c, et `join` des listes.
+ * @brief les méthodes de str (natives/strings.c), et celles de list et de map qui
+ *        prennent une fonction ou modifient la valeur (natives/lists.c).
  *
  * [NOTE]
  *      Une chaîne ne change jamais : chaque méthode retourne une nouvelle valeur.
@@ -38,7 +39,29 @@
     VM_METHOD(method_str_chars);
     VM_METHOD(method_str_char_at);
     VM_METHOD(method_str_char_slice);
+    VM_METHOD(method_str_lines);
 
     VM_METHOD(method_list_join);
+    VM_METHOD(method_list_map);
+    VM_METHOD(method_list_for_each);
+    VM_METHOD(method_list_reduce);
+    VM_METHOD(method_list_find);
+    VM_METHOD(method_list_find_index);
+    VM_METHOD(method_list_some);
+    VM_METHOD(method_list_every);
+    VM_METHOD(method_list_index_of);
+    VM_METHOD(method_list_contains);
+    VM_METHOD(method_list_reverse);
+    VM_METHOD(method_list_slice);
+    VM_METHOD(method_list_pop);
+    VM_METHOD(method_list_insert);
+    VM_METHOD(method_list_clear);
+    VM_METHOD(method_list_copy);
+    VM_METHOD(method_list_sort);
+
+    VM_METHOD(method_map_entries);
+    VM_METHOD(method_map_copy);
+    VM_METHOD(method_map_clear);
+    VM_METHOD(method_map_merge);
 
 #endif

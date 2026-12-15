@@ -1,0 +1,12 @@
+[ 0 , 1 , 2 , 3 , 4 ] [ 2 , 3 , 4 ] [ 10 , 7 , 4 , 1 ] [] [] [ 0 , 0.25 , 0.5 , 0.75 ]
+int float str list map none func func
+Point Couleur char bool Promise
+un et deux
+`assert` : la condition est fausse
+`assert` : la condition est fausse
+`assert` prend 1 ou 2 arguments, mais en reçoit 0
+`range` prend de 1 à 3 arguments, mais en reçoit 0
+`range` : le pas ne peut pas être 0
+`range` attend un argument de type number, pas str
+`range` : liste trop longue
+`type` prend 1 argument(s), mais en reçoit 0
