@@ -1,0 +1,2 @@
+// attendu: erreur: `join` attend un argument de type str, pas list
+println([1, 2].join([]))

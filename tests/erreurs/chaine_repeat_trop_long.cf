@@ -1,0 +1,2 @@
+// attendu: erreur: `repeat` : la chaîne obtenue serait trop longue
+println("abc".repeat(1000000000))

@@ -1,0 +1,2 @@
+// attendu: erreur: `slice` attend un nombre entier
+println("abc".slice(1.5))

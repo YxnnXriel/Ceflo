@@ -1,0 +1,48 @@
+// Casse
+println("Bonjour Été".upper(), "|", "ÀÉÎÕÜ ÇŒ ÿ".lower(), "|", "çà œ ÿ".upper())
+println("Αλφα ς".upper(), "|", "ПРИВЕТ Ёж".lower(), "|", "āĳłž".upper(), "|", "".upper(), "|")
+println("abc123-_".upper(), " ", "ABC123-_".lower())
+
+// Espaces
+println("[", "  \t a b \n ".trim(), "] [", "  a ".trim_start(), "] [", "  a ".trim_end(), "]")
+println("[", "   ".trim(), "] [", "".trim(), "]")
+
+// Remplacer
+println("a-b-c".replace("-", "+"), " ", "a-b-c".replace("-", "+", 1), " ", "a-b-c".replace("-", "", 0))
+println("aaa".replace("a", "aa"), " ", "été".replace("é", "e"), " ", "abc".replace("x", "y"), " ", "".replace("a", "b"), "|")
+println("a.b".replace('.', '/'), " ", "abab".replace("ab", ""), "|")
+
+// Chercher
+println("bonjour".contains("jour"), " ", "bonjour".contains("x"), " ", "abc".contains(""), " ", "abc".contains('b'), " ", "".contains("a"))
+println("abcb".index_of("b"), " ", "abcb".index_of("b", 2), " ", "abcb".index_of("z"), " ", "abc".index_of("", 1), " ", "abc".index_of("a", 99), " ", "abc".index_of("a", -5))
+println("abcb".last_index_of("b"), " ", "abcb".last_index_of("z"), " ", "abc".last_index_of(""), " ", "a".last_index_of("abc"))
+println("aaaa".count("aa"), " ", "banana".count("a"), " ", "banana".count("x"), " ", "".count("a"))
+println("fichier.cf".starts_with("fichier"), " ", "fichier.cf".ends_with(".cf"), " ", "a".starts_with("abc"), " ", "a".ends_with("abc"), " ", "x".starts_with(""), " ", "x".ends_with(""))
+
+// Découper
+println("bonjour".slice(3), " ", "bonjour".slice(0, 3), " ", "bonjour".slice(-4), " ", "bonjour".slice(-4, -1), " ", "bonjour".slice(2, 99), "|")
+println("abc".slice(2, 1), "|", "abc".slice(99), "|", "abc".slice(-99, 1), "|", "".slice(0, 5), "|", "abc".substring(1, 2))
+
+// Répéter, retourner, compléter
+println("ab".repeat(3), " ", "ab".repeat(0), "|", "".repeat(5), "|")
+println("abc".reverse(), " ", "été".reverse(), " ", "".reverse(), "|", "a€😀b".reverse())
+println("7".pad_start(3, "0"), " ", "7".pad_end(3, "."), " [", "ab".pad_start(5), "] ", "abc".pad_start(2), " ", "x".pad_start(6, "ab"), " ", "x".pad_end(4, "é"))
+println("é".pad_start(3, "-"), " ", "".pad_end(2, '*'), " ", "ab".pad_start(-1), " ", "1".pad_start(4, "€"))
+println("".is_empty(), " ", "a".is_empty())
+
+// Caractères UTF-8
+var mot = "été à Noël 😀"
+println(mot.length(), " ", mot.char_count(), " ", "".char_count())
+println(mot.chars())
+println(mot.char_at(0), " ", mot.char_at(11), " ", mot.char_at(12), " ", mot.char_at(-1))
+println(mot.char_slice(0, 3), "|", mot.char_slice(-6), "|", mot.char_slice(4, 5), "|", mot.char_slice(5, 2), "|", "".char_slice(0), "|")
+println("".chars(), " ", "abc".chars())
+
+// join
+println(["a", "b", "c"].join(", "), " ", [1, true, none, 'c', 2.5].join("-"), " ", [].join(","), "|", ["x"].join(","), " ", ["a", "b"].join())
+println(["été", "hiver"].join(' '), " ", [[1, 2], "z"].join(" / "))
+println("un,deux,trois".split(",").join(" + "))
+
+// Enchaîner
+println("  Bonjour Le Monde  ".trim().lower().replace(" ", "_").pad_end(20, ".").upper())
+println(" a,b , c ".split(",").filter(lfunc(x){ return !x.trim().is_empty() }).join("|"))

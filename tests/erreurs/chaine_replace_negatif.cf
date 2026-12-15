@@ -1,0 +1,2 @@
+// attendu: erreur: `replace` : le nombre de remplacements ne peut pas être négatif
+println("abc".replace("a", "x", -1))

@@ -112,7 +112,7 @@
 				},
 				{
 					"name": "entity.name.function.method.ceflo",
-					"match": "\\.(lenght|length|append|remove|get|filter|print|format|split|set|has|keys|values)\\b"
+					"match": "\\.(lenght|length|append|remove|get|filter|print|format|split|set|has|keys|values|join|upper|lower|trim|trim_start|trim_end|replace|contains|index_of|last_index_of|count|starts_with|ends_with|slice|substring|repeat|reverse|pad_start|pad_end|is_empty|char_count|chars|char_at|char_slice|lines|map|for_each|reduce|find|find_index|some|every|index_of|pop|insert|clear|copy|sort)\\b"
 				}
 			]
 		},

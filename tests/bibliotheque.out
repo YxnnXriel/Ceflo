@@ -8,7 +8,7 @@ truetruetrue3-1
 [ [ "a" , 1 ] , [ "b" , 2 ] ] { "a" : 9 , "b" : 2 , "c" : 3 } { "a" : 1 , "b" : 2 }
 [Bonjour le Monde] [Bonjour le Monde  ] [  Bonjour le Monde]
   BONJOUR LE MONDE    bonjour le monde  true10truefalse
-a+b+c bc ef [ 'a' , 'b' , 'c' ] cba
+a+b+c bc ef [ "a" , "b" , "c" ] cba
 [ "l1" , "l2" , "l3" ] 2 00042 x--|
 [ 0 , 1 , 2 , 3 , 4 ][ 2 , 3 , 4 ][ 10 , 7 , 4 , 1 ]
 intfloatstrlistmapnonePromisefunc

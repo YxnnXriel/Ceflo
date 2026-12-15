@@ -1,0 +1,2 @@
+// attendu: erreur: `index_of` prend 1 ou 2 arguments, mais en reçoit 0
+println("abc".index_of())

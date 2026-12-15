@@ -1,0 +1,2 @@
+// attendu: erreur: `count` : le texte cherché ne peut pas être vide
+println("abc".count(""))

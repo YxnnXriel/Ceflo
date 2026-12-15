@@ -117,6 +117,11 @@ test("les valeurs simples", () => {
     includes("var s = input()\ns.|", ["split"]);
     includes('"a,b".split(",").|', ["append"]);
     includes('"a,b".split(",")[0].|', ["split"]);
+    includes('"abc".|', ["upper", "trim", "replace", "pad_start", "char_count", "char_slice"]);
+    includes('"abc".upper().trim().|', ["split"]);
+    includes('[1, 2].join(", ").|', ["split"]);
+    includes('"été".chars().|', ["join"]);
+    includes('"a b".char_at(0).|', ["lower"]);
     assert.deepStrictEqual(labels("var n = 1\nn.|"), []);
     assert.deepStrictEqual(labels("var b = 1 < 2\nb.|"), []);
 });

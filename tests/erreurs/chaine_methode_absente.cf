@@ -1,0 +1,2 @@
+// attendu: erreur: str n'a pas de méthode `capitalize`
+println("abc".capitalize())
