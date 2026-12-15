@@ -9,7 +9,7 @@ const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const { complete, diagnose, BUILTINS, METHODS, KEYWORDS, STANDARD_MODULES } = require("../analyse");
+const { complete, diagnose, signatureHelp, BUILTINS, METHODS, KEYWORDS, STANDARD_MODULES } = require("../analyse");
 
 function run(source, options = {}) {
     const offset = source.indexOf("|");
@@ -307,6 +307,130 @@ function erreurs(source, options) {
 }
 
 const correct = (source, options) => assert.deepStrictEqual(erreurs(source, options), []);
+
+// L'aide aux paramètres : la signature montrée, et le paramètre mis en avant.
+function aide(source, options = {}) {
+    const offset = source.indexOf("|");
+    const found = signatureHelp(source.slice(0, offset) + source.slice(offset + 1), offset, options);
+    if (found === null) return null;
+    const active = found.signatures[found.activeSignature];
+    const param = active.parameters[found.activeParameter];
+    return {
+        label: active.label,
+        labels: found.signatures.map((item) => item.label),
+        param: param ? active.label.slice(param.start, param.end) : null,
+        doc: active.doc,
+    };
+}
+
+function montre(source, label, param, options) {
+    const found = aide(source, options);
+    assert.ok(found !== null, `aucune aide pour ${JSON.stringify(source)}`);
+    assert.strictEqual(found.label, label);
+    assert.strictEqual(found.param, param);
+    return found;
+}
+
+test("les paramètres de new et du __init__", () => {
+    montre(PERSONNE + "new Personne(|", "Personne(name::str, age::int)", "name::str");
+    montre(PERSONNE + 'var p = new Personne("Ariel", |', "Personne(name::str, age::int)", "age::int");
+    montre(PERSONNE + 'var p = new Personne("Ariel", 2|)', "Personne(name::str, age::int)", "age::int");
+    // Sans __init__, rien n'est attendu.
+    montre(PERSONNE + "new Metier(|", "Metier()", null);
+});
+
+test("plusieurs __init__ : celui qui accepte ce qui est écrit", () => {
+    const POINT = "struct Point {\n    func __init__(self) { }\n    func __init__(self, x::int, y::int) { }\n    func __init__(self, x) { }\n}\n";
+    const found = montre(POINT + "new Point(|", "Point(x)", "x");
+    assert.deepStrictEqual(found.labels, ["Point()", "Point(x::int, y::int)", "Point(x)"]);
+    montre(POINT + "new Point(1, |", "Point(x::int, y::int)", "y::int");
+});
+
+test("les paramètres des fonctions et des méthodes, avec leurs types", () => {
+    const FONCTIONS = PERSONNE + "func distance(a::int, b, c::Personne) : float { return 1.0 }\nfunc rien(x) { }\n";
+    montre(FONCTIONS + "distance(|", "distance(a::int, b, c::Personne) : float", "a::int");
+    montre(FONCTIONS + "distance(1, 2, |", "distance(a::int, b, c::Personne) : float", "c::Personne");
+    // Un type de retour non déclaré ne s'invente pas.
+    montre(FONCTIONS + "rien(|", "rien(x)", "x");
+
+    const objet = PERSONNE + 'var p = new Personne("a", 1)\n';
+    montre(objet + "p.parler(|", "parler(mot, fois)", "mot");
+    montre(objet + 'p.parler("bonjour", |', "parler(mot, fois)", "fois");
+    montre(objet + "p.moi().parler(|", "parler(mot, fois)", "mot");
+    montre(objet + "p.moi(|", "moi() : Personne", null);
+    montre(objet + "func f() {\n    p.Job.decrire(|\n}", "decrire()", null);
+    montre("var g = lfunc(n::int) { return n }\ng(|", "g(n::int)", "n::int");
+});
+
+test("le paramètre en avant suit les virgules de l'appel", () => {
+    const F = "func f(a, b, c) { }\nfunc g(x) { }\n";
+    montre(F + "f(1, [2, 3], |", "f(a, b, c)", "c");
+    montre(F + "f(1, (2), { a: 1, b: 2 }, |", "f(a, b, c)", null);
+    montre(F + "f(1, g(2, 3), |", "f(a, b, c)", "c");
+    montre(F + "f(1, g(|", "g(x)", "x");
+    montre(F + "f(1, inconnue(2, |", "f(a, b, c)", "b");
+    montre(F + 'f("a, b", |', "f(a, b, c)", "b");
+    montre(F + "f(\n    1,\n    |\n)", "f(a, b, c)", "b");
+});
+
+test("les fonctions de CeFlo et des modules", () => {
+    const println = montre('println("a", "b", |', "println(a, b...)", "b...");
+    assert.match(println.doc, /Affiche/);
+    montre("input(|", "input(texte...) : str", "texte...");
+    montre("var t = input(format(|", "format(texte) : str", "texte");
+
+    const lire = montre("from os import *\nlire(|", "lire(chemin::str)", "chemin::str");
+    assert.match(lire.doc, /none/);
+    montre("from os import [ecrire]\necrire(\"a\", |", "ecrire(chemin::str, texte::str) : bool", "texte::str");
+    montre('from os import *\nchemin("a", "b", "c", |', "chemin(a, b...) : str", "b...");
+    assert.strictEqual(aide("from os import [lire]\necrire(|"), null);
+});
+
+test("les méthodes des listes, des maps et des chaînes", () => {
+    montre("var l = [1, 2]\nl.append(|", "append(a, b...)", "a");
+    montre("var l = [1, 2]\nl.filter(|", "filter(fonction) : list", "fonction");
+    montre('var m = { a: 1 }\nm.set("a", |', "set(cle, valeur) : map", "valeur");
+    montre('"a b".split(|', "split(separateur) : list", "separateur");
+    montre("enum C { A, B }\nC.values(|", "values() : list", null);
+    // Le type inconnu : ce qui pourrait convenir.
+    const found = montre(PERSONNE + "func f(x) { x.parler(| }", "parler(mot, fois)", "mot");
+    assert.match(found.doc, /Personne/);
+});
+
+test("les paramètres d'une struct importée", (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ceflo-"));
+    t.after(() => fs.rmSync(dir, { recursive: true }));
+    fs.writeFileSync(path.join(dir, "gens.cf"),
+        "struct Personne {\n    func __init__(self, nom::str, age::int) { }\n    func saluer(autre::Personne) : str { return \"\" }\n}\n" +
+        "func majeur(age::int) : bool { return age > 17 }\n");
+    const options = { filePath: path.join(dir, "main.cf"), root: dir };
+
+    montre("from gens import *\nvar p = new Personne(|", "Personne(nom::str, age::int)", "nom::str", options);
+    montre("from gens import [Personne]\nvar p = new Personne(\"a\", |", "Personne(nom::str, age::int)", "age::int", options);
+    montre("from gens import *\nvar p = new Personne()\np.saluer(|", "saluer(autre::Personne) : str", "autre::Personne", options);
+    montre("from gens import *\nmajeur(|", "majeur(age::int) : bool", "age::int", options);
+});
+
+test("aucune aide hors d'un appel", () => {
+    const F = "func f(a) { }\n";
+    for (const source of [F + "|", F + "f(1)|", F + "f(1)\n|", F + "func g(|", F + "if (|", F + "// f(|", F + "/* f(| */",
+        F + "f\n(|", "struct S(|", F + "f(lfunc(x) {\n    |\n})", F + "var x = (|", "inconnue(|", F + "f(1\nvar a = |"]) {
+        assert.strictEqual(aide(source), null, JSON.stringify(source));
+    }
+});
+
+test("du code faux ou incomplet ne casse pas l'aide", () => {
+    const morceaux = ["struct", "new", "new (", "func f(", "f(", "a.(", ").(", "((", "))", "(,", ",", "lfunc(", "[(", "{(", '"', "/*", "@(", "::("];
+    for (const debut of morceaux) {
+        for (const fin of morceaux) {
+            const text = `${debut} ${fin} `;
+            for (const offset of [0, debut.length, text.length]) {
+                const found = signatureHelp(text, offset);
+                assert.ok(found === null || found.signatures.length > 0, JSON.stringify(text));
+            }
+        }
+    }
+});
 
 test("un attribut typé reçoit une valeur d'un autre type", () => {
     const point = "struct Point {\n    var x :: int = 0\n    var y :: int = 1\n}\n\nvar p = new Point()\n\n";

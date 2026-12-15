@@ -1,8 +1,8 @@
 {
   "name": "ceflo",
   "displayName": "CeFlo",
-  "description": "Coloration, autocomplétion et erreurs du langage CeFlo",
-  "version": "0.6.0",
+  "description": "Coloration, autocomplétion, paramètres et erreurs du langage CeFlo",
+  "version": "0.7.0",
   "publisher": "yxnnxriel",
   "license": "MIT",
   "repository": {

@@ -1583,6 +1583,204 @@ function complete(text, offset, options = {}) {
 }
 
 
+// ===================================== $PARAMETRES =================================
+
+
+// Ces mots commencent une instruction : un `(` ouvert avant eux n'attend plus d'arguments.
+const STATEMENT_WORDS = new Set(["var", "const", "func", "struct", "enum", "return", "for", "while", "if", "else",
+    "match", "case", "import", "from", "export", "continue", "break"]);
+
+// Le `(` de l'appel où se trouve le curseur, et le nombre de virgules déjà écrites.
+function openCall(module, last) {
+    const tokens = module.tokens;
+    let depth = 0;
+    let commas = 0;
+    for (let i = last; i >= 0; i--) {
+        const token = tokens[i];
+        if (token.type === "op" && ")]}".includes(token.value)) {
+            depth += 1;
+        } else if (token.type === "op" && "([{".includes(token.value)) {
+            if (depth > 0) {
+                depth -= 1;
+                continue;
+            }
+            if (token.value === "{") return null;
+            if (token.value === "(" && isCall(module, i)) return { open: i, commas };
+            // `f((a, b|` ou `f([1, 2|` : ces virgules appartiennent à l'argument.
+            commas = 0;
+        } else if (depth === 0) {
+            if (isOp(token, ",")) commas += 1;
+            else if (isOp(token, ";") || (token.type === "id" && STATEMENT_WORDS.has(token.value))) return null;
+        }
+    }
+    return null;
+}
+
+function isCall(module, open) {
+    const tokens = module.tokens;
+    const before = tokens[open - 1];
+    if (before === undefined || newlineBetween(module, open)) return false;
+    if (isName(before)) {
+        const previous = tokens[open - 2];
+        return !(isWord(previous, "func") || isWord(previous, "struct") || isWord(previous, "enum") || isOp(previous, "@") || isOp(previous, "::"));
+    }
+    return isOp(before, ")") || isOp(before, "]");
+}
+
+// Le nom d'un type tel qu'il s'écrit en CeFlo.
+function typeNameForSignature(type) {
+    if (type === UNKNOWN || type.kind === "none") return null;
+    if (type.kind === "instance") return type.struct.name;
+    if (type.kind === "enumItem") return type.enumeration.name;
+    if (type.kind === "enum") return type.enumeration.name;
+    if (["list", "map", "str", "char", "bool", "number", "int", "float"].includes(type.kind)) return type.kind;
+    return null;
+}
+
+/**
+ * @brief une signature, avec la place de chaque paramètre dans son texte
+ * @param types le type de chaque paramètre, ou null
+ */
+function signature(name, params, types, returns, doc) {
+    let label = `${name}(`;
+    const parameters = params.map((param, i) => {
+        if (i > 0) label += ", ";
+        const text = types && types[i] ? `${param}::${types[i]}` : param;
+        const start = label.length;
+        label += text;
+        return { label: text, start, end: label.length, variadic: param.endsWith("...") };
+    });
+    label += ")";
+    if (returns) label += ` : ${returns}`;
+    return { label, doc: doc || null, parameters };
+}
+
+function signatureOfFunc(name, func) {
+    // Les fonctions de os qui acceptent un nombre libre d'arguments n'ont pas de types pour eux.
+    const types = func.variadic ? null : func.paramTypes;
+    return signature(name, func.params, types, func.returnType, func.doc);
+}
+
+function signatureOfMethod(type, name, depth) {
+    const method = METHODS[type.kind] && METHODS[type.kind][name];
+    if (!method) return null;
+    return signature(name, method.params, null, typeNameForSignature(returnOfMethod(type, name, depth)), method.doc);
+}
+
+function initSignatures(struct) {
+    const inits = struct.scope.inits || [];
+    if (inits.length === 0) return [signature(struct.name, [], null, null, null)];
+    return inits.map((func) => signature(struct.name, func.params, func.paramTypes, null, func.doc));
+}
+
+// `p.saluer(` quand le type de `p` est inconnu : chaque méthode de ce nom qui pourrait convenir.
+function methodsNamed(name, module) {
+    const found = [];
+    for (const struct of allStructs(module)) {
+        const symbol = struct.scope.symbols.get(name);
+        if (symbol && symbol.kind === "func") {
+            const item = signatureOfFunc(name, symbol.func);
+            found.push({ ...item, doc: item.doc || `Méthode de ${struct.name}` });
+        }
+    }
+    for (const kind of ["list", "map", "str"]) {
+        const method = METHODS[kind][name];
+        if (method && !found.some((item) => item.label.startsWith(`${name}(`) && item.parameters.length === method.params.length)) {
+            found.push(signature(name, method.params, null, null, method.doc));
+        }
+    }
+    return found;
+}
+
+function calleeSignatures(module, open, scope) {
+    const tokens = module.tokens;
+    const nameIndex = open - 1;
+    const nameToken = tokens[nameIndex];
+    const previous = tokens[nameIndex - 1];
+
+    // new Personne(
+    if (isName(nameToken) && isWord(previous, "new")) {
+        const symbol = module.lookup(nameToken.value, scope, Infinity);
+        return symbol && symbol.kind === "struct" ? initSignatures(symbol.struct) : [];
+    }
+
+    // p.saluer(   [].append(   Couleur.values(
+    if (isName(nameToken) && isOp(previous, ".")) {
+        const name = nameToken.value;
+        const base = typeOfExpression(module, chainStart(tokens, nameIndex - 1), scope, 0, nameIndex - 1);
+        if (base === UNKNOWN) return methodsNamed(name, module);
+        if (memberIsFunctionSymbol(base, name)) {
+            const member = typeOfMember(base, name, 0);
+            return member.kind === "func" && member.func ? [signatureOfFunc(name, member.func)] : [];
+        }
+        const method = signatureOfMethod(base, name, 0);
+        return method ? [method] : [];
+    }
+
+    // f(   println(   g = lfunc(x) { } ; g(
+    if (isName(nameToken)) {
+        const name = nameToken.value;
+        const symbol = module.lookup(name, scope, Infinity);
+        if (symbol === null) {
+            const builtin = BUILTINS[name];
+            return builtin ? [signature(name, builtin.params, null, builtin.returns, builtin.doc)] : [];
+        }
+        if (symbol.kind === "func") return [signatureOfFunc(name, symbol.func)];
+        if (symbol.kind === "native" || symbol.kind === "struct" || symbol.kind === "enum") return [];
+        const type = typeOfSymbol(symbol, 0);
+        return type.kind === "func" && type.func ? [signatureOfFunc(name, type.func)] : [];
+    }
+
+    // fabrique()(   t[0](
+    const type = typeOfExpression(module, chainStart(tokens, open), scope, 0, open);
+    return type.kind === "func" && type.func ? [signatureOfFunc("lfunc", type.func)] : [];
+}
+
+// Avec plusieurs __init__, celui qui accepte les arguments déjà écrits.
+function chooseSignature(signatures, commas) {
+    const fits = (item) => item.parameters.length > commas ||
+        (item.parameters.length > 0 && item.parameters[item.parameters.length - 1].variadic);
+    let best = -1;
+    signatures.forEach((item, i) => {
+        if (fits(item) && (best < 0 || item.parameters.length < signatures[best].parameters.length)) best = i;
+    });
+    return best < 0 ? 0 : best;
+}
+
+/**
+ * @brief les paramètres attendus par l'appel où se trouve le curseur, ou null
+ * @return { signatures: [{ label, doc, parameters: [{ label, start, end }] }], activeSignature, activeParameter }
+ */
+function signatureHelp(text, offset, options = {}) {
+    const module = new Module(text, options.filePath || null, options.root || null);
+    if (module.comments.some(([start, end]) => start < offset && offset <= end)) return null;
+
+    // Le jeton sous le curseur est un argument en cours d'écriture : seuls ceux d'avant comptent.
+    const tokens = module.tokens;
+    let last = -1;
+    while (last + 1 < tokens.length && tokens[last + 1].start < offset) last += 1;
+    const scope = module.scopeAt(offset);
+
+    // `f(inconnue(|` : sans rien à montrer pour `inconnue`, on montre `f`.
+    let call = openCall(module, last);
+    let signatures = [];
+    while (call !== null) {
+        signatures = calleeSignatures(module, call.open, scope);
+        if (signatures.length > 0) break;
+        call = openCall(module, call.open - 1);
+    }
+    if (call === null) return null;
+
+    const activeSignature = chooseSignature(signatures, call.commas);
+    const parameters = signatures[activeSignature].parameters;
+    let activeParameter = call.commas;
+    if (parameters.length > 0 && parameters[parameters.length - 1].variadic) {
+        activeParameter = Math.min(activeParameter, parameters.length - 1);
+    }
+    return { signatures, activeSignature, activeParameter };
+}
+
+
 // ===================================== $ERREURS =====================================
 
 
@@ -1857,4 +2055,4 @@ function checkCall(module, open, report, checkValue, scopeOf) {
     if (func) checkArguments(module, func, name, nameIndex, starts, report, checkValue, scope);
 }
 
-module.exports = { complete, diagnose, tokenize, BUILTINS, METHODS, KEYWORDS, TYPES, STANDARD_MODULES };
+module.exports = { complete, diagnose, signatureHelp, tokenize, BUILTINS, METHODS, KEYWORDS, TYPES, STANDARD_MODULES };
