@@ -104,6 +104,9 @@
     void promise_reject(VM *vm, ObjPromise *promise, Value reason);
     // La valeur si c'est déjà une promesse, sinon une promesse tenue avec elle.
     ObjPromise *promise_resolved(VM *vm, Value value);
+    // `native(vm, state, 0, promise)` sera appelée quand `promise` sera réglée (state est gardée en vie).
+    typedef void (*ReactionNative)(VM *vm, Value state, int index, ObjPromise *source);
+    void promise_on_settle(VM *vm, ObjPromise *promise, ReactionNative native, Value state);
     // `fiber` reprendra quand `promise` sera réglée.
     void promise_wake_fiber(VM *vm, ObjPromise *promise, Fiber *fiber);
 
@@ -124,6 +127,9 @@
     typedef struct AsyncWatch AsyncWatch;
     typedef void (*AsyncWatchFn)(VM *vm, AsyncWatch *watch, void *data, short revents);
     AsyncWatch *async_watch(int fd, short events, AsyncWatchFn callback, void *data, void (*release)(void *data), Value keep);
+    // Change les événements attendus. Après `timeout` ms (>= 0) sans événement, callback reçoit
+    // revents 0, une seule fois. timeout < 0 : pas de délai.
+    void async_watch_set(AsyncWatch *watch, short events, double timeout);
     void async_unwatch(AsyncWatch *watch);
 
     void async_define(VM *vm);

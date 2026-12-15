@@ -38,8 +38,6 @@ typedef enum{
     REACT_NATIVE,     // Promise.all et ses cousines, la fin d'un finally
 }ReactionKind;
 
-typedef void (*ReactionNative)(VM *vm, Value state, int index, ObjPromise *source);
-
 typedef struct Reaction{
     ReactionKind kind;
     Fiber *fiber;
@@ -242,6 +240,14 @@ ObjPromise *promise_resolved(VM *vm, Value value){
     return promise;
 }
 
+void promise_on_settle(VM *vm, ObjPromise *promise, ReactionNative native, Value state){
+    (void)vm;
+    Reaction *reaction = reaction_new(REACT_NATIVE);
+    reaction->native = native;
+    reaction->state = state;
+    promise_add_reaction(promise,reaction);
+}
+
 void promise_wake_fiber(VM *vm, ObjPromise *promise, Fiber *fiber){
     (void)vm;
     Reaction *reaction = reaction_new(REACT_FIBER);
@@ -345,6 +351,7 @@ struct AsyncWatch{
     void (*release)(void *data);
     void *data;
     Value keep;             // gardée en vie tant que la surveillance est active
+    double deadline;        // l'heure (async_now) où callback reçoit revents 0, ou -1
     bool active;
     struct AsyncWatch *next;
 };
@@ -462,11 +469,17 @@ AsyncWatch *async_watch(int fd, short events, AsyncWatchFn callback, void *data,
     watch->release = release;
     watch->data = data;
     watch->keep = keep;
+    watch->deadline = -1;
     watch->active = true;
     watch->next = watches;
     watches = watch;
     watch_count += 1;
     return watch;
+}
+
+void async_watch_set(AsyncWatch *watch, short events, double timeout){
+    watch->events = events;
+    watch->deadline = timeout >= 0 ? async_now() + timeout : -1;
 }
 
 void async_unwatch(AsyncWatch *watch){
@@ -519,6 +532,13 @@ static void loop_wait(VM *vm){
     double now = async_now();
     bool has_deadline = timer_count > 0;
     double wait = timer_count > 0 ? timers[0]->when - now : 0;
+    for(AsyncWatch *watch = watches; watch != NULL; watch = watch->next){
+        if(!watch->active || watch->deadline < 0)
+            continue;
+        if(!has_deadline || watch->deadline - now < wait)
+            wait = watch->deadline - now;
+        has_deadline = true;
+    }
 
     int count = watch_count;
     struct pollfd *polls = ceflo_alloc(sizeof(struct pollfd) * (size_t)(count > 0 ? count : 1));
@@ -536,13 +556,17 @@ static void loop_wait(VM *vm){
     fflush(stdout);
     int ready = poll(polls,(nfds_t)used,timeout);
 
-    if(ready > 0){
-        for(int i = 0; i < used; i++){
-            AsyncWatch *watch = owners[i];
-            if(polls[i].revents == 0 || !watch->active)
-                continue;
-            watch->callback(vm,watch,watch->data,polls[i].revents);
-        }
+    // Un descripteur prêt, ou une surveillance dont le délai est passé (revents 0).
+    now = async_now();
+    for(int i = 0; i < used; i++){
+        AsyncWatch *watch = owners[i];
+        short revents = ready > 0 ? polls[i].revents : 0;
+        if(!watch->active)
+            continue;
+        if(revents == 0 && (watch->deadline < 0 || watch->deadline > now))
+            continue;
+        watch->deadline = -1;
+        watch->callback(vm,watch,watch->data,revents);
     }
     free(polls);
     free(owners);

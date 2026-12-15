@@ -59,8 +59,8 @@ lib/math/libmath.so : lib/math/math.c $(HEADERS)
 lib/file/libfile.so : lib/file/file.c $(HEADERS)
 	$(CC) $(CFLAGS) $(LIB_FLAGS) $(VM_INCLUDES) -o $@ $<
 
-# Ce que la VM n'a pas encore : les modules json, http, math et time.
-VM_MANQUE = module_http fetch_https serve_port
+# Les tests que la VM ne sait pas encore passer (aucun pour l'instant).
+VM_MANQUE =
 
 test : $(EXEC) libs
 	CEFLO_TEST_SKIP="$(VM_MANQUE)" tests/run.sh ./$(EXEC)

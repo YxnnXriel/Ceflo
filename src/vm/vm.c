@@ -89,6 +89,15 @@ static _Noreturn void error_v(VM *vm, ast_t *node, const char *format, va_list a
     vm_throw(vm,error_map(vm,node,text));
 }
 
+Value vm_error_value(VM *vm, ast_t *node, const char *format, ...){
+    char text[1024];
+    va_list args;
+    va_start(args,format);
+    vsnprintf(text,sizeof(text),format,args);
+    va_end(args);
+    return error_map(vm,node,text);
+}
+
 void vm_error(VM *vm, const char *format, ...){
     va_list args;
     va_start(args,format);

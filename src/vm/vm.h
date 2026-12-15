@@ -114,6 +114,8 @@
     _Noreturn void vm_error(VM *vm, const char *format, ...) __attribute__((format(printf,2,3)));
     // Même chose, située sur `node`.
     _Noreturn void vm_error_at(VM *vm, ast_t *node, const char *format, ...) __attribute__((format(printf,3,4)));
+    // La valeur d'une erreur, sans la lancer : { message, fichier, ligne, colonne } (node peut être NULL).
+    Value vm_error_value(VM *vm, ast_t *node, const char *format, ...) __attribute__((format(printf,3,4)));
     // `throw valeur` : la valeur part telle quelle.
     _Noreturn void vm_throw(VM *vm, Value value);
     // Affiche une erreur lancée que personne n'a rattrapée, puis arrête le programme.

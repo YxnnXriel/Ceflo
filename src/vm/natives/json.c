@@ -163,7 +163,7 @@ static Value json_read_text(json_reader *reader){
         Buffer_Free(&buffer);
         json_fail(reader,problem);
     }
-    ObjString *text = string_copy(reader->vm,buffer.data != NULL ? buffer.data : "",(int)buffer.size);
+    ObjString *text = string_new(reader->vm,buffer.data != NULL ? buffer.data : "",(int)buffer.size);
     Buffer_Free(&buffer);
     return OBJ_VAL(text);
 }
@@ -516,7 +516,7 @@ static Value json_stringify(VM *vm, int argc, Value *args){
     vm_hold(vm,json_release_buffer,&buffer);
     json_write(vm,&buffer,args[0],indent);
     vm_drop(vm);
-    ObjString *result = string_copy(vm,buffer.data != NULL ? buffer.data : "",(int)buffer.size);
+    ObjString *result = string_new(vm,buffer.data != NULL ? buffer.data : "",(int)buffer.size);
     Buffer_Free(&buffer);
     return OBJ_VAL(result);
 }
