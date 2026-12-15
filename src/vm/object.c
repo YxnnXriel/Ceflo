@@ -299,9 +299,24 @@ int module_global_index(VM *vm, ObjModule *module, ObjString *name){
 
 
 ObjGeneric *generic_new(VM *vm, void *pointer){
+    return generic_new_class(vm,NULL,pointer);
+}
+
+ObjGeneric *generic_new_class(VM *vm, const NativeClass *klass, void *pointer){
     ObjGeneric *generic = ALLOCATE_OBJ(vm,ObjGeneric,OBJ_GENERIC);
     generic->pointer = pointer;
+    generic->klass = klass;
     return generic;
+}
+
+NativeMethod generic_find_method(const NativeClass *klass, ObjString *name){
+    if(klass == NULL || klass->methods == NULL)
+        return NULL;
+    for(const NativeClassMethod *method = klass->methods; method->name != NULL; method++){
+        if(strlen(method->name) == (size_t)name->length && memcmp(method->name,name->chars,(size_t)name->length) == 0)
+            return method->function;
+    }
+    return NULL;
 }
 
 ObjPromise *promise_new(VM *vm){

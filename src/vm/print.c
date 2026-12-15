@@ -197,9 +197,17 @@ static void print_object(VM *vm, buffer_t *buffer, Value value){
             Buffer_Append_Str(buffer,AS_MODULE(value)->path->chars);
             Buffer_Append_Char(buffer,'>');
             break;
-        case OBJ_GENERIC:
-            Buffer_Append_Str(buffer,"<generic>");
+        case OBJ_GENERIC:{
+            const NativeClass *klass = AS_GENERIC(value)->klass;
+            if(klass != NULL && klass->to_buffer != NULL){
+                klass->to_buffer(vm,buffer,value);
+            }else{
+                Buffer_Append_Char(buffer,'<');
+                Buffer_Append_Str(buffer,klass != NULL ? klass->name : "generic");
+                Buffer_Append_Char(buffer,'>');
+            }
             break;
+        }
         case OBJ_PROMISE:
             async_print_promise(vm,buffer,AS_PROMISE(value));
             break;

@@ -340,12 +340,41 @@
 
     //  ===================================== divers =====================================
 
+    struct STRUCT_BUFFER;
+
+    /*
+        Un objet écrit en C qui se comporte comme un objet CeFlo : `serveur.port`,
+        `app.get(...)`, type(serveur) donne "Server". Le module http s'en sert.
+        Toutes les fonctions sont facultatives (NULL).
+    */
+    typedef struct{
+        const char *name;
+        NativeMethod function;      // self est l'ObjGeneric
+    }NativeClassMethod;
+
+    typedef struct NativeClass{
+        const char *name;                       // ce que donnent type() et les erreurs
+        const NativeClassMethod *methods;       // terminé par {NULL,NULL}
+        // `objet.nom` : false si l'objet n'a pas cet attribut.
+        bool (*get)(struct VM *vm, Value self, ObjString *name, Value *result);
+        // Marque les valeurs CeFlo que le pointeur garde.
+        void (*mark)(struct VM *vm, void *pointer);
+        // Le GC libère l'objet : rend ce que le pointeur possède.
+        void (*destroy)(void *pointer);
+        // Le texte de println ; sans lui, <Nom>.
+        void (*to_buffer)(struct VM *vm, struct STRUCT_BUFFER *buffer, Value self);
+    }NativeClass;
+
     typedef struct{
         Obj obj;
         void *pointer;
+        const NativeClass *klass;   // NULL : un simple pointeur de bibliothèque (<generic>)
     }ObjGeneric;
 
     ObjGeneric *generic_new(struct VM *vm, void *pointer);
+    ObjGeneric *generic_new_class(struct VM *vm, const NativeClass *klass, void *pointer);
+    // La méthode `name` de la classe, ou NULL.
+    NativeMethod generic_find_method(const NativeClass *klass, ObjString *name);
 
 
     //  ===================================== promesses =====================================

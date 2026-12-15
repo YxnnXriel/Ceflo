@@ -16,11 +16,6 @@
 #endif
 
 
-// Même forme que la table de os.c, qui la lit avec natives_standard_module.
-typedef struct NATIVE_FUNCTION{
-    const char *name;
-    NativeFn function;
-}native_function;
 
 
 #ifndef _WIN32

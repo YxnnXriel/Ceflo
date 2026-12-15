@@ -698,6 +698,14 @@ static Value get_field_slow(VM *vm, Value object, ObjString *name){
     if(IS_PROMISE(object))
         return async_promise_field(vm,AS_PROMISE(object),name);
 
+    if(IS_GENERIC(object) && AS_GENERIC(object)->klass != NULL){
+        const NativeClass *klass = AS_GENERIC(object)->klass;
+        Value value;
+        if(klass->get != NULL && klass->get(vm,object,name,&value))
+            return value;
+        vm_error(vm,"`%s` n'a pas d'attribut `%s`",klass->name,name->chars);
+    }
+
     if(IS_ENUM_VALUE(object)){
         if(strcmp(name->chars,"name") == 0)
             return OBJ_VAL(AS_ENUM_VALUE(object)->name);
@@ -791,7 +799,8 @@ static bool invoke(VM *vm, ObjString *name, int argc, ast_t *name_node, InvokeCa
     if(native == NULL)
         error_at(name_node,"%s n'a pas de méthode `%s`",value_type_name(receiver),name->chars);
     // Un map peut ranger une fonction sous ce nom plus tard : il n'entre pas dans le cache.
-    if(!IS_MAP(receiver))
+    // Deux classes natives sont toutes deux OBJ_GENERIC : le cache les confondrait.
+    if(!IS_MAP(receiver) && !IS_GENERIC(receiver))
         *cache = (InvokeCache){.type = OBJ_TYPE(receiver), .native = native, .field = -1, .method = NONE_VAL};
     Value result = native(vm,receiver,argc,vm->stack_top - argc);
     vm->stack_top -= argc + 1;

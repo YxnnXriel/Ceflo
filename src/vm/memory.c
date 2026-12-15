@@ -131,6 +131,12 @@ static void object_free(VM *vm, Obj *object){
         case OBJ_PROMISE:
             async_free_promise((ObjPromise*)object);
             break;
+        case OBJ_GENERIC:{
+            ObjGeneric *generic = (ObjGeneric*)object;
+            if(generic->klass != NULL && generic->klass->destroy != NULL)
+                generic->klass->destroy(generic->pointer);
+            break;
+        }
         default:
             break;
     }
@@ -154,8 +160,10 @@ void gc_mark_object(VM *vm, Obj *object){
         return;
     object->marked = true;
 
-    // Une chaîne, une native, un generic ne contiennent rien d'autre.
-    if(object->type == OBJ_STRING || object->type == OBJ_NATIVE || object->type == OBJ_GENERIC)
+    // Une chaîne, une native, un generic sans classe ne contiennent rien d'autre.
+    if(object->type == OBJ_STRING || object->type == OBJ_NATIVE)
+        return;
+    if(object->type == OBJ_GENERIC && (((ObjGeneric*)object)->klass == NULL || ((ObjGeneric*)object)->klass->mark == NULL))
         return;
 
     if(vm->gray_count == vm->gray_capacity){
@@ -297,9 +305,13 @@ static void gc_blacken(VM *vm, Obj *object){
         case OBJ_PROMISE:
             async_blacken_promise(vm,(ObjPromise*)object);
             break;
+        case OBJ_GENERIC:{
+            ObjGeneric *generic = (ObjGeneric*)object;
+            generic->klass->mark(vm,generic->pointer);
+            break;
+        }
         case OBJ_STRING:
         case OBJ_NATIVE:
-        case OBJ_GENERIC:
             break;
     }
 }

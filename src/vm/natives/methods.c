@@ -385,6 +385,7 @@ NativeMethod natives_find_method(Value receiver, ObjString *name){
         case OBJ_MAP: table = &Tables[1]; break;
         case OBJ_ENUM: table = &Tables[2]; break;
         case OBJ_STRING: table = &Tables[3]; break;
+        case OBJ_GENERIC: return generic_find_method(AS_GENERIC(receiver)->klass,name);
         default: return NULL;
     }
 

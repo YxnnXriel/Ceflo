@@ -396,13 +396,7 @@ static Value os_lancer(VM *vm, int argc, Value *args){
     return NUMBER_VAL(os_exit_code(system(command)));
 }
 
-// Même forme que la table de console.c, qui la déclare aussi.
-typedef struct NATIVE_FUNCTION{
-    const char *name;
-    NativeFn function;
-}native_function;
-
-static const native_function Os_List[] = {
+const native_function Os_List[] = {
     {"read",&os_lire},
     {"run_async",&os_commande_async},
     {"read_lines",&os_lire_lignes},
@@ -425,42 +419,60 @@ static const native_function Os_List[] = {
     {NULL,NULL}
 };
 
+void natives_module_set(VM *vm, ObjModule *module, const char *name, Value value, bool is_const){
+    int index = module_global_index(vm,module,string_from(vm,name));
+    module->globals.values[index] = value;
+    module->is_const[index] = is_const;
+}
+
 // Un module compilé dans l'interpréteur : chaque fonction est une globale, et tout est exporté.
 static ObjModule *natives_make_module(VM *vm, const char *path, const native_function *list){
     ObjModule *module = module_new(vm,string_from(vm,path));
-    for(const native_function *item = list; item->name != NULL; item++){
-        int index = module_global_index(vm,module,string_from(vm,item->name));
-        module->globals.values[index] = OBJ_VAL(native_new(vm,item->name,item->function));
-    }
+    for(const native_function *item = list; item->name != NULL; item++)
+        natives_module_set(vm,module,item->name,OBJ_VAL(native_new(vm,item->name,item->function)),false);
     module->exports = NULL;
     module->loaded = true;
     return module;
 }
 
-// La table de console.c.
-extern const native_function Console_List[];
+typedef struct{
+    const char *name;
+    const char *path;       // le chemin sous lequel le module est rangé
+    const native_function *list;
+    void (*define)(VM *vm, ObjModule *module);     // ce qui n'est pas une fonction, ou NULL
+}standard_module;
+
+static const standard_module Standard_List[] = {
+    {"os","os.cf",Os_List,NULL},
+    {"console","console.cf",Console_List,NULL},
+    {"math","math.cf",Math_List,&math_define_constants},
+    {"time","time.cf",Time_List,NULL},
+    {"json","json.cf",Json_List,NULL},
+    {"http","http.cf",Http_List,&http_define},
+    {NULL,NULL,NULL,NULL},
+};
 
 ObjModule *natives_standard_module(VM *vm, const char *name){
-    const native_function *list = NULL;
-    const char *path = NULL;
-
-    if(strcmp(name,"os") == 0 || strcmp(name,"os.cf") == 0){
-        list = Os_List;
-        path = "os.cf";
-    }else if(strcmp(name,"console") == 0 || strcmp(name,"console.cf") == 0){
-        list = Console_List;
-        path = "console.cf";
-    }else{
-        return NULL;
+    const standard_module *found = NULL;
+    for(const standard_module *item = Standard_List; item->name != NULL; item++){
+        if(strcmp(name,item->name) == 0 || strcmp(name,item->path) == 0){
+            found = item;
+            break;
+        }
     }
+    if(found == NULL)
+        return NULL;
 
     // Un module n'est rempli qu'une fois : les imports suivants retrouvent le même.
-    ObjString *key = string_from(vm,path);
+    ObjString *key = string_from(vm,found->path);
     Value module;
     if(table_get(&vm->native_modules,key,&module))
         return AS_MODULE(module);
 
-    ObjModule *created = natives_make_module(vm,path,list);
+    ObjModule *created = natives_make_module(vm,found->path,found->list);
+    // Rangé avant `define` : ce qu'il alloue ne peut pas être perdu, le GC ne tourne pas ici.
     table_set(&vm->native_modules,key,OBJ_VAL(created));
+    if(found->define != NULL)
+        found->define(vm,created);
     return created;
 }

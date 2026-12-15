@@ -14,8 +14,31 @@
     void natives_define_core(VM *vm, int argc, char **argv);
 
     // Les modules compilés dans l'interpréteur : `from os import [read]`.
-    // Retourne NULL si `name` (os, console...) n'en est pas un.
+    // Retourne NULL si `name` (os, console, json, http, math, time) n'en est pas un.
     ObjModule *natives_standard_module(VM *vm, const char *name);
+
+    // Une fonction d'un module natif. Chaque table se termine par {NULL,NULL}.
+    typedef struct NATIVE_FUNCTION{
+        const char *name;
+        NativeFn function;
+    }native_function;
+
+    // Range une valeur dans un module natif : `math.PI` est une constante.
+    void natives_module_set(VM *vm, ObjModule *module, const char *name, Value value, bool is_const);
+
+    // Les tables des modules (natives/*.c), et ce que chacun range en plus.
+    extern const native_function Os_List[];
+    extern const native_function Console_List[];
+    extern const native_function Math_List[];
+    extern const native_function Time_List[];
+    extern const native_function Json_List[];
+    extern const native_function Http_List[];
+    void math_define_constants(VM *vm, ObjModule *module);
+    void http_define(VM *vm, ObjModule *module);
+
+    // JSON depuis le C : http s'en sert pour ses corps. Une erreur passe par vm_error.
+    Value json_parse_text(VM *vm, const char *text, int length);
+    void json_write(VM *vm, struct STRUCT_BUFFER *buffer, Value value, const char *indent);
 
     // `liste.append(x)`, `texte.split(",")`, `Couleur.values()`...
     // `found` reste false si ce type n'a pas cette méthode.
