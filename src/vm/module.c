@@ -19,6 +19,7 @@
 #include "natives.h"
 #include "parser.h"
 #include "error.h"
+#include "async.h"
 
 // Le chemin écrit par le dernier `import` : les erreurs d'OP_IMPORT_NAME le citent.
 static ObjString *last_import_path;
@@ -141,6 +142,18 @@ void module_import_all(VM *vm, ObjModule *into, ObjModule *from){
     }
 }
 
+// import os, import "f.cf" as f : les noms publiés (sauf main), dans un map.
+Value module_namespace(VM *vm, ObjModule *module){
+    ObjMap *namespace = map_new(vm);
+    for(int i = 0; i < module->globals.count; i++){
+        ObjString *name = module->names[i];
+        if(IS_UNDEFINED(module->globals.values[i]) || name == vm->name_main || !is_exported(module,name))
+            continue;
+        map_set(vm,namespace,OBJ_VAL(name),module->globals.values[i]);
+    }
+    return OBJ_VAL(namespace);
+}
+
 // export :: [a, b] : le fichier ne publie plus que ces noms.
 void module_export(VM *vm, ObjModule *module, ObjString *name){
     Value index;
@@ -173,6 +186,8 @@ static int run_main(VM *vm, ObjModule *module){
     Value arguments = NONE_VAL;
     table_get(&vm->builtins,string_from(vm,"argv"),&arguments);
     Value result = vm_call(vm,function,argc,&arguments);
+    // async func main() : son code de sortie arrive avec sa promesse.
+    result = async_await_here(vm,result);
 
     if(IS_NONE(result))
         return 0;
@@ -189,5 +204,8 @@ int vm_run_file(VM *vm, const char *path){
         fprintf(stderr,"erreur: impossible d'ouvrir `%s`\n",path);
         exit(1);
     }
-    return run_main(vm,run_source(vm,&lexer));
+    int code = run_main(vm,run_source(vm,&lexer));
+    // Le programme continue tant que des minuteries ou des fibres attendent.
+    async_run(vm);
+    return code;
 }

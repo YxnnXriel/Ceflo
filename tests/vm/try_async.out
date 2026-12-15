@@ -1,0 +1,42 @@
+finally de 1
+corps
+finally de 2
+catch erreur 2
+dans le catch : erreur 3
+finally de 3
+fin
+2
+le finally gagne
+tour 0
+finally tour 0
+finally tour 1
+tour 2
+finally tour 2
+finally tour 3
+interne 1
+externe k=1
+interne 2
+interne 3
+externe k=3
+finally ab
+rattrapé ab
+l'index 5 n'existe pas (taille : 1) ligne 78
+récursion : trop d'appels imbriqués : la récursion ne s'arrête peut-être jamais
+ok 1
+catch 111
+ok 21
+0 0 1 1 2 2 
+async catch négatif
+async finally -1
+async finally 0
+async finally 1
+async finally 2
+3
+finally asynchrone 0
+finally asynchrone 1
+finally asynchrone 2
+retour à 2
+négatif puis 5
+2
+[ 0 , 2 , 4 ]
+42

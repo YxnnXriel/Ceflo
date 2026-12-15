@@ -66,8 +66,20 @@ typedef struct{
     int capacity;
 }JumpList;
 
+/*
+    Un bloc try en cours de compilation. return, break et continue qui en
+    sortent ferment son Handler (OP_END_TRY) et exécutent son finally avant
+    de partir : le code du finally est recopié à chaque sortie.
+*/
+typedef struct TryBlock{
+    struct TryBlock *enclosing;
+    ast_t *finally_body;    // NULL : rien à exécuter en sortant
+    bool has_handler;       // un OP_TRY est ouvert : la sortie le ferme
+}TryBlock;
+
 typedef struct Loop{
     struct Loop *enclosing;
+    TryBlock *try_top;      // les blocs try ouverts autour de la boucle
     int break_depth;        // break retire les locales plus profondes que ça
     int continue_depth;
     int continue_target;    // -1 : continue saute en avant (corrigé plus tard)
@@ -97,6 +109,7 @@ typedef struct FuncState{
     Upvalue upvalues[UPVALUES_MAX];
     int scope_depth;
     Loop *loop;
+    TryBlock *try_top;      // le bloc try le plus proche, dans cette fonction
 }FuncState;
 
 typedef struct{
@@ -265,6 +278,7 @@ static void func_state_begin(Compiler *c, FuncState *fs, FuncKind kind, ast_t *d
     fs->local_count = 0;
     fs->scope_depth = 0;
     fs->loop = NULL;
+    fs->try_top = NULL;
     c->current = fs;
 
     // La case 0 : self dans une méthode, la fonction appelée sinon.
@@ -370,6 +384,8 @@ static void scan_file_names(Compiler *c, ast_t *program){
             case AST_INCLUDE:
                 if(node->is_import_all){
                     c->has_import_all = true;
+                }else if(node->is_namespace){
+                    add_file_name(c,node->variable_definition_name);
                 }else{
                     for(int j = 0; j < node->list_compound->Size; j++)
                         add_file_name(c,((ast_t*)List_Get(node->list_compound,j))->variable_name);
@@ -643,7 +659,34 @@ static void compile_variable_definition(Compiler *c, ast_t *node){
 static void emit_return(Compiler *c, ast_t *node){
     ObjFunction *function = c->current->function;
     emit_check(c,CHECK_RETURN,function->return_type,function->name,node);
-    emit_op(c,OP_RETURN,node);
+    emit_op(c,function->is_async ? OP_RETURN_ASYNC : OP_RETURN,node);
+}
+
+// Oublie une portée sans rien émettre : le code qui suit ne s'exécute jamais (après un saut, un throw).
+static void forget_scope(Compiler *c){
+    FuncState *fs = c->current;
+    fs->scope_depth -= 1;
+    while(fs->local_count > 0 && fs->locals[fs->local_count - 1].depth > fs->scope_depth)
+        fs->local_count -= 1;
+}
+
+// Le finally d'un bloc, compilé comme si on était déjà sorti du bloc.
+static void compile_finally(Compiler *c, TryBlock *block, ast_t *node){
+    TryBlock *saved = c->current->try_top;
+    c->current->try_top = block->enclosing;
+    compile_statement(c,block->finally_body);
+    c->current->try_top = saved;
+    (void)node;
+}
+
+// return, break, continue : ferme les blocs try quittés, du plus proche au plus lointain, jusqu'à `until`.
+static void emit_try_exits(Compiler *c, TryBlock *until, ast_t *node){
+    for(TryBlock *block = c->current->try_top; block != until; block = block->enclosing){
+        if(block->has_handler)
+            emit_op(c,OP_END_TRY,node);
+        if(block->finally_body != NULL)
+            compile_finally(c,block,node);
+    }
 }
 
 // Ferme la fonction en cours et pose sa closure dans la fonction qui l'entoure.
@@ -673,6 +716,7 @@ static void compile_function(Compiler *c, ast_t *node, FuncKind kind, StructInfo
     function->name = string_from(c->vm,node->function_definition_name);
     function->arity = args->Size;
     function->is_method = kind == FUNC_METHOD;
+    function->is_async = node->is_async;
     function->return_type = make_type(c,node->function_definition_return_type_name);
     if(args->Size > 0)
         function->param_types = ceflo_alloc(sizeof(TypeRef) * (size_t)args->Size);
@@ -726,7 +770,19 @@ static void compile_return(Compiler *c, ast_t *node){
         compile_expr(c,node->return_expr);
     else
         emit_op(c,OP_NONE,node);
+
+    if(c->current->try_top == NULL){
+        emit_return(c,node);
+        return;
+    }
+
+    // Dans un bloc try : la valeur attend dans une case cachée pendant les finally.
+    begin_scope(c);
+    int slot = add_local(c,NULL,node);
+    emit_try_exits(c,NULL,node);
+    emit_op_u8(c,OP_GET_LOCAL,slot,node);
     emit_return(c,node);
+    forget_scope(c);
 }
 
 
@@ -1374,7 +1430,7 @@ static void compile_match(Compiler *c, ast_t *node){
 }
 
 static void loop_begin(Compiler *c, Loop *loop, int break_depth, int continue_depth, int continue_target){
-    *loop = (Loop){.enclosing = c->current->loop,.break_depth = break_depth,
+    *loop = (Loop){.enclosing = c->current->loop,.try_top = c->current->try_top,.break_depth = break_depth,
         .continue_depth = continue_depth,.continue_target = continue_target};
     c->current->loop = loop;
 }
@@ -1386,12 +1442,14 @@ static void loop_end(Compiler *c, Loop *loop, ast_t *node){
 
 static void compile_break(Compiler *c, ast_t *node){
     Loop *loop = c->current->loop;
+    emit_try_exits(c,loop->try_top,node);
     emit_leave(c,loop->break_depth,node);
     jump_list_add(&loop->breaks,emit_jump(c,OP_JUMP,node));
 }
 
 static void compile_continue(Compiler *c, ast_t *node){
     Loop *loop = c->current->loop;
+    emit_try_exits(c,loop->try_top,node);
     emit_leave(c,loop->continue_depth,node);
     if(loop->continue_target >= 0)
         emit_loop(c,loop->continue_target,node);
@@ -1497,6 +1555,82 @@ static void compile_for_in(Compiler *c, ast_t *node){
 //                          ===================================== $MODULES ==============================================
 
 
+/*
+    try { B } catch e { C } finally { F }
+
+            OP_TRY erreur            un Handler : une erreur saute à `erreur`
+            B
+            OP_END_TRY
+            F
+            JUMP fin
+    erreur: (l'erreur est posée sur la pile : c'est la case de `e`)
+            OP_TRY erreur2          seulement s'il y a un finally
+            C
+            OP_END_TRY
+            JUMP apres
+    erreur2: F ; throw l'erreur du catch
+    apres:  POP e ; F
+    fin:
+
+    Sans catch : erreur: F ; throw l'erreur. Un finally est recopié à chaque
+    sortie (fin normale, erreur, return, break, continue).
+*/
+static void compile_try(Compiler *c, ast_t *node){
+    FuncState *fs = c->current;
+    ast_t *finally_body = node->else_body;
+    ast_t *catch_body = node->if_other;
+    JumpList ends = {0};
+
+    TryBlock body = {.enclosing = fs->try_top,.finally_body = finally_body,.has_handler = true};
+    int to_catch = emit_jump(c,OP_TRY,node);
+    fs->try_top = &body;
+    compile_statement(c,node->if_body);
+    fs->try_top = body.enclosing;
+    emit_op(c,OP_END_TRY,node);
+    if(finally_body != NULL)
+        compile_statement(c,finally_body);
+    jump_list_add(&ends,emit_jump(c,OP_JUMP,node));
+
+    patch_jump(c,to_catch,node);
+    begin_scope(c);
+    int error = add_local(c,catch_body != NULL && node->variable_name != NULL ?
+        string_from(c->vm,node->variable_name) : NULL,node);
+
+    if(catch_body == NULL){
+        // Sans catch : le finally passe, puis l'erreur repart.
+        compile_statement(c,finally_body);
+        emit_op_u8(c,OP_GET_LOCAL,error,node);
+        emit_op(c,OP_THROW,node);
+        forget_scope(c);
+    }else if(finally_body == NULL){
+        compile_statement(c,catch_body);
+        end_scope(c,node);
+    }else{
+        TryBlock in_catch = {.enclosing = fs->try_top,.finally_body = finally_body,.has_handler = true};
+        int to_rethrow = emit_jump(c,OP_TRY,node);
+        fs->try_top = &in_catch;
+        compile_statement(c,catch_body);
+        fs->try_top = in_catch.enclosing;
+        emit_op(c,OP_END_TRY,node);
+        int to_after = emit_jump(c,OP_JUMP,node);
+
+        // Une erreur dans le catch : le finally passe, puis elle repart.
+        patch_jump(c,to_rethrow,node);
+        begin_scope(c);
+        int second = add_local(c,NULL,node);
+        compile_statement(c,finally_body);
+        emit_op_u8(c,OP_GET_LOCAL,second,node);
+        emit_op(c,OP_THROW,node);
+        forget_scope(c);
+
+        patch_jump(c,to_after,node);
+        end_scope(c,node);
+        compile_statement(c,finally_body);
+    }
+
+    jump_list_patch(c,&ends,node);
+}
+
 static void compile_include(Compiler *c, ast_t *node){
     int path = name_constant(c,node->variable_name,node);
 
@@ -1516,6 +1650,13 @@ static void compile_include(Compiler *c, ast_t *node){
     }
 
     emit_op_u16(c,OP_IMPORT,path,node);
+
+    // import os, import "f.cf" as f : un map des noms publiés.
+    if(node->is_namespace){
+        emit_op(c,OP_NAMESPACE,node);
+        define_top(c,string_from(c->vm,node->variable_definition_name),DEF_VARIABLE,false,node);
+        return;
+    }
 
     if(node->is_import_all){
         c->has_import_all = true;
@@ -1597,6 +1738,10 @@ static void compile_expr(Compiler *c, ast_t *node){
         case AST_BINOP: compile_binop(c,node); break;
         case AST_UNOP: compile_unop(c,node); break;
         case AST_TERNARY: compile_ternary(c,node); break;
+        case AST_AWAIT:
+            compile_expr(c,node->right);
+            emit_op(c,OP_AWAIT,node);
+            break;
 
         default: visitor_error(node,"noeud inconnu");
     }
@@ -1625,6 +1770,11 @@ static void compile_statement(Compiler *c, ast_t *node){
         case AST_FOR_IN: compile_for_in(c,node); break;
         case AST_INCLUDE: compile_include(c,node); break;
         case AST_EXPORT: compile_export(c,node); break;
+        case AST_TRY: compile_try(c,node); break;
+        case AST_THROW:
+            compile_expr(c,node->return_expr);
+            emit_op(c,OP_THROW,node);
+            break;
 
         // Une expression seule : sa valeur ne sert à rien.
         default:

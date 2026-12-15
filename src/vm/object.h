@@ -38,6 +38,7 @@
         OBJ_ENUM_VALUE,
         OBJ_MODULE,
         OBJ_GENERIC,        // un pointeur C pour les bibliothèques natives (un FILE*...)
+        OBJ_PROMISE,        // le résultat à venir d'une fonction async (natives/async.c)
     }ObjType;
 
     struct Obj{
@@ -63,6 +64,7 @@
     #define IS_ENUM_VALUE(v)    IS_OBJ_TYPE(v,OBJ_ENUM_VALUE)
     #define IS_MODULE(v)        IS_OBJ_TYPE(v,OBJ_MODULE)
     #define IS_GENERIC(v)       IS_OBJ_TYPE(v,OBJ_GENERIC)
+    #define IS_PROMISE(v)       IS_OBJ_TYPE(v,OBJ_PROMISE)
 
     #define AS_STRING(v)        ((ObjString*)AS_OBJ(v))
     #define AS_CSTRING(v)       (((ObjString*)AS_OBJ(v))->chars)
@@ -78,6 +80,7 @@
     #define AS_ENUM_VALUE(v)    ((ObjEnumValue*)AS_OBJ(v))
     #define AS_MODULE(v)        ((ObjModule*)AS_OBJ(v))
     #define AS_GENERIC(v)       ((ObjGeneric*)AS_OBJ(v))
+    #define AS_PROMISE(v)       ((ObjPromise*)AS_OBJ(v))
 
 
     //  ===================================== chaînes =====================================
@@ -193,6 +196,7 @@
         TypeRef *param_types;   // arity cases
         TypeRef return_type;
         bool is_method;         // la case 0 de la pile est `self`
+        bool is_async;          // l'appel démarre une fibre et retourne une promesse
     }ObjFunction;
 
     ObjFunction *function_new(struct VM *vm, ObjModule *module);
@@ -328,5 +332,29 @@
     }ObjGeneric;
 
     ObjGeneric *generic_new(struct VM *vm, void *pointer);
+
+
+    //  ===================================== promesses =====================================
+
+    typedef enum{
+        PROMISE_PENDING,
+        PROMISE_FULFILLED,
+        PROMISE_REJECTED,
+    }PromiseState;
+
+    struct Reaction;
+
+    // Les réactions attendent le règlement ; elles partent ensuite dans la file des microtâches.
+    typedef struct{
+        Obj obj;
+        PromiseState state;
+        Value value;
+        struct Reaction *first;
+        struct Reaction *last;
+        bool handled;       // quelqu'un écoute : un rejet n'est pas perdu
+        bool locked;        // déjà résolue avec une autre promesse : les resolve suivants sont ignorés
+    }ObjPromise;
+
+    ObjPromise *promise_new(struct VM *vm);
 
 #endif

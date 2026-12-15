@@ -135,6 +135,7 @@ const char *value_type_name(Value value){
         case OBJ_ENUM_VALUE: return AS_ENUM(AS_ENUM_VALUE(value)->owner)->name->chars;
         case OBJ_MODULE: return "module";
         case OBJ_GENERIC: return "generic";
+        case OBJ_PROMISE: return "Promise";
         case OBJ_UPVALUE: break;
     }
     return "?";

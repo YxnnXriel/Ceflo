@@ -8,9 +8,12 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <fcntl.h>
+#include <poll.h>
 
 #include "ceflo.h"
 #include "str.h"
+#include "async.h"
 
 /*
     CeFlo n'a pas d'exceptions. Un fichier absent n'est donc pas une erreur qui arrête
@@ -305,6 +308,86 @@ static Value os_commande(VM *vm, int argc, Value *args){
     return OBJ_VAL(result);
 }
 
+// Une commande de commande_async : sa sortie arrive par morceaux, sans bloquer la boucle.
+typedef struct Command{
+    FILE *pipe;
+    buffer_t buffer;
+    ObjPromise *promise;
+    bool done;              // la lecture a réussi jusqu'au bout
+}Command;
+
+static void os_command_release(void *data){
+    Command *command = data;
+    if(command->pipe != NULL)
+        pclose(command->pipe);
+    Buffer_Free(&command->buffer);
+    free(command);
+}
+
+static void os_command_ready(VM *vm, AsyncWatch *watch, void *data, short revents){
+    (void)revents;
+    Command *command = data;
+    int fd = fileno(command->pipe);
+    char chunk[8192];
+    while(true){
+        ssize_t count = read(fd,chunk,sizeof(chunk));
+        if(count > 0){
+            if(command->buffer.size + (size_t)count > INT_MAX){
+                command->done = false;
+                break;
+            }
+            Buffer_Append(&command->buffer,chunk,(size_t)count);
+        }else if(count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)){
+            return;
+        }else if(count < 0 && errno == EINTR){
+            continue;
+        }else{
+            command->done = count == 0;
+            break;
+        }
+    }
+
+    int code = os_exit_code(pclose(command->pipe));
+    command->pipe = NULL;
+    async_unwatch(watch);
+
+    Value result = NONE_VAL;
+    if(command->done){
+        ObjMap *map = map_new(vm);
+        vm_push(vm,OBJ_VAL(map));
+        map_set(vm,map,OBJ_VAL(string_from(vm,"code")),NUMBER_VAL(code));
+        map_set(vm,map,OBJ_VAL(string_from(vm,"sortie")),
+            OBJ_VAL(string_new(vm,command->buffer.data,(int)command->buffer.size)));
+        vm_pop(vm);
+        result = OBJ_VAL(map);
+    }
+    promise_resolve(vm,command->promise,result);
+}
+
+// commande_async("ls") : une promesse de { code, sortie }. Les autres fibres avancent pendant ce temps.
+static Value os_commande_async(VM *vm, int argc, Value *args){
+    native_check_args(vm,"commande_async",argc,1);
+    const char *text = os_text(vm,"commande_async",args[0]);
+    ObjPromise *promise = promise_new(vm);
+
+    fflush(stdout);
+    FILE *pipe = popen(text,"r");
+    if(pipe == NULL){
+        promise_resolve(vm,promise,NONE_VAL);
+        return OBJ_VAL(promise);
+    }
+    int fd = fileno(pipe);
+    fcntl(fd,F_SETFL,fcntl(fd,F_GETFL,0) | O_NONBLOCK);
+
+    Command *command = ceflo_alloc(sizeof(Command));
+    command->pipe = pipe;
+    newBuffer(&command->buffer);
+    command->promise = promise;
+    command->done = true;
+    async_watch(fd,POLLIN,&os_command_ready,command,&os_command_release,OBJ_VAL(promise));
+    return OBJ_VAL(promise);
+}
+
 // lancer("make") : la commande affiche directement son texte, et on reçoit son code de sortie.
 static Value os_lancer(VM *vm, int argc, Value *args){
     native_check_args(vm,"lancer",argc,1);
@@ -321,6 +404,7 @@ typedef struct NATIVE_FUNCTION{
 
 static const native_function Os_List[] = {
     {"lire",&os_lire},
+    {"commande_async",&os_commande_async},
     {"lire_lignes",&os_lire_lignes},
     {"ecrire",&os_ecrire},
     {"ajouter",&os_ajouter},

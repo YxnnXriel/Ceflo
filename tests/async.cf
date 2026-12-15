@@ -118,7 +118,7 @@ println(await anonyme("lfunc"))
 
 // Le type Promise
 var promesse::Promise = double(2)
-println(type(promesse), " ", await promesse)
+println(promesse.state, " ", await promesse)
 
 // Beaucoup de fonctions async en même temps
 async func carre(i) {
@@ -127,7 +127,12 @@ async func carre(i) {
 }
 var toutes = []
 for var i = 0; i < 1000; i += 1 { toutes.append(carre(i)) }
-println(await Promise.all(toutes).then(lfunc(l) { return l.reduce(lfunc(a, b) { return a + b }) }))
+func somme(l) {
+    var total = 0
+    for var x in l { total += x }
+    return total
+}
+println(await Promise.all(toutes).then(somme))
 
 // Une commande du système, sans bloquer les autres fibres
 import os

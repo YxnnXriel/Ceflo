@@ -9,13 +9,18 @@
  *      fonction appelée elle-même, ou `self` dans une méthode ; les paramètres
  *      suivent, puis les variables locales.
  *
- *      Il n'y a pas d'exception en CeFlo : une erreur affiche son message et
- *      arrête le programme (vm_error). Une fonction native n'a donc jamais à
- *      vérifier si l'appel qu'elle fait a réussi.
+ *      Une erreur (vm_error, throw) saute au bloc try ouvert le plus proche,
+ *      ou rejette la promesse de la fibre en cours ; sans l'un ni l'autre,
+ *      elle affiche son message et arrête le programme. Le saut traverse le C
+ *      (longjmp) : une fonction native n'a donc jamais à vérifier si l'appel
+ *      qu'elle fait a réussi. Ce qu'elle doit rendre en cas d'erreur (un
+ *      tampon, une marque) se confie à vm_hold.
  */
 
 #ifndef __VM_VM_H__
 #define __VM_VM_H__
+
+    #include <setjmp.h>
 
     #include "object.h"
 
@@ -61,6 +66,24 @@
         ObjString *name_cast;
         ObjString *name_main;
 
+        // Les erreurs rattrapables (vm.c) : un bloc try, un appel protégé depuis le C, une fibre.
+        struct Handler *handlers;
+        int handler_count;
+        int handler_capacity;
+        sigjmp_buf **run_jumps;     // le point de reprise de chaque vm_run en cours, par profondeur
+        int run_depth;
+        int run_capacity;
+        Value thrown;               // l'erreur en route vers son bloc try
+        struct Hold *holds;
+        int hold_count;
+        int hold_capacity;
+
+        // L'asynchrone (async.h)
+        struct Fiber *fiber;        // la fibre qui tourne ; NULL : le programme principal
+        struct Fiber *fibers;       // toutes les fibres vivantes, pour le GC
+        int fiber_depth;            // les fibres démarrées l'une dans l'autre en ce moment
+        Value promise_global;       // le map `Promise`
+
         bool disassemble;           // `ceflo --dis` : affiche le bytecode avant de l'exécuter
     }VM;
 
@@ -78,8 +101,23 @@
     // `new S(args)` et `@S(args)` : crée l'objet, initialise ses attributs, appelle __init__.
     Value vm_new_instance(VM *vm, ObjStruct *structure, int argc, Value *args);
 
-    // Affiche l'erreur à la position de l'instruction en cours et arrête le programme.
+    // L'erreur à la position de l'instruction en cours : elle devient un map
+    // { message, fichier, ligne, colonne } et part vers le bloc try le plus proche.
+    // Sans bloc try ni fibre, elle s'affiche et arrête le programme.
     _Noreturn void vm_error(VM *vm, const char *format, ...) __attribute__((format(printf,2,3)));
+    // Même chose, située sur `node`.
+    _Noreturn void vm_error_at(VM *vm, ast_t *node, const char *format, ...) __attribute__((format(printf,3,4)));
+    // `throw valeur` : la valeur part telle quelle.
+    _Noreturn void vm_throw(VM *vm, Value value);
+    // Affiche une erreur lancée que personne n'a rattrapée, puis arrête le programme.
+    _Noreturn void vm_fatal_value(VM *vm, ast_t *node, Value value);
+    // Appelle `function` ; une erreur lancée pendant l'appel est rendue dans *result (false).
+    bool vm_try_call(VM *vm, Value function, int argc, Value *args, Value *result);
+
+    // Ce qu'une native doit rendre si une erreur traverse son appel à vm_call :
+    //      vm_hold(vm,release,&tampon); ... vm_call(...) ...; vm_drop(vm);
+    void vm_hold(VM *vm, void (*release)(VM *vm, void *pointer), void *pointer);
+    void vm_drop(VM *vm);
     // Le noeud de l'AST de l'instruction en cours (NULL hors exécution).
     ast_t *vm_current_node(VM *vm);
 

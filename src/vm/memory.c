@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "memory.h"
+#include "async.h"
 #include "common.h"
 
 // Le seuil minimal : en dessous, collecter souvent coûte plus que la mémoire gagnée.
@@ -74,6 +75,7 @@ static size_t object_size(Obj *object){
         case OBJ_ENUM_VALUE: return sizeof(ObjEnumValue);
         case OBJ_MODULE: return sizeof(ObjModule);
         case OBJ_GENERIC: return sizeof(ObjGeneric);
+        case OBJ_PROMISE: return sizeof(ObjPromise);
     }
     return 0;
 }
@@ -126,6 +128,9 @@ static void object_free(VM *vm, Obj *object){
             free(module->exports);          // alloué par la VM (OP_EXPORT)
             break;
         }
+        case OBJ_PROMISE:
+            async_free_promise((ObjPromise*)object);
+            break;
         default:
             break;
     }
@@ -284,6 +289,9 @@ static void gc_blacken(VM *vm, Obj *object){
                 gc_mark_object(vm,(Obj*)module->exports[i]);
             break;
         }
+        case OBJ_PROMISE:
+            async_blacken_promise(vm,(ObjPromise*)object);
+            break;
         case OBJ_STRING:
         case OBJ_NATIVE:
         case OBJ_GENERIC:
@@ -309,6 +317,11 @@ static void gc_mark_roots(VM *vm){
     gc_mark_object(vm,(Obj*)vm->name_str);
     gc_mark_object(vm,(Obj*)vm->name_cast);
     gc_mark_object(vm,(Obj*)vm->name_main);
+
+    gc_mark_value(vm,vm->thrown);
+    gc_mark_value(vm,vm->promise_global);
+    vm_mark_fibers(vm);
+    async_mark(vm);
 }
 
 
