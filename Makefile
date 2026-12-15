@@ -21,6 +21,24 @@ VAL_FILE = test.cf
 VM_INCLUDES = -Isrc/vm -Isrc/include
 REF_INCLUDES = -Isrc/include
 
+# https dans la VM : OpenSSL, trouvé par pkg-config, ou sur macOS dans Homebrew
+# (brew install openssl@3). Sans OpenSSL, CeFlo se compile quand même et
+# http.fetch("https://...") répond que https n'est pas pris en charge.
+# `make TLS=0` s'en passe exprès.
+TLS ?= 1
+ifneq ($(TLS),0)
+    ifeq ($(shell pkg-config --exists openssl 2> /dev/null && echo oui),oui)
+        TLS_CFLAGS = -DCEFLO_TLS $(shell pkg-config --cflags openssl)
+        TLS_LIBS = $(shell pkg-config --libs openssl)
+    else ifeq ($(shell uname -s),Darwin)
+        BREW_OPENSSL := $(shell brew --prefix openssl@3 2> /dev/null)
+        ifneq ($(wildcard $(BREW_OPENSSL)/include/openssl/ssl.h),)
+            TLS_CFLAGS = -DCEFLO_TLS -I$(BREW_OPENSSL)/include
+            TLS_LIBS = -L$(BREW_OPENSSL)/lib -lssl -lcrypto
+        endif
+    endif
+endif
+
 # Les fichiers .o vont dans build/ : `make BUILD=build/moi` permet à plusieurs
 # personnes de compiler en même temps dans le même dossier.
 BUILD = build
@@ -30,7 +48,7 @@ REF_OBJ = $(patsubst %.c,$(BUILD)/ref/%.o,$(FRONT) $(REF_SRC))
 all : $(EXEC) $(EXEC)_ref
 
 $(EXEC) : $(VM_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CC) $(CFLAGS) -o $@ $(VM_OBJ) $(LDFLAGS) $(TLS_LIBS)
 
 $(EXEC)_ref : $(REF_OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -42,6 +60,13 @@ $(BUILD)/vm/%.o : %.c $(HEADERS)
 $(BUILD)/ref/%.o : %.c $(HEADERS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(REF_INCLUDES) -o $@ -c $<
+
+# Seul http.c lit CEFLO_TLS. Il est recompilé quand TLS change : build/vm/tls garde
+# les options de la dernière compilation.
+TLS_STAMP = $(BUILD)/vm/tls
+$(shell mkdir -p $(BUILD)/vm && (echo '$(TLS_CFLAGS)' | cmp -s - $(TLS_STAMP) || echo '$(TLS_CFLAGS)' > $(TLS_STAMP)))
+$(BUILD)/vm/src/vm/natives/http.o : VM_INCLUDES += $(TLS_CFLAGS)
+$(BUILD)/vm/src/vm/natives/http.o : $(TLS_STAMP)
 
 # Les bibliothèques natives : `from @"lib/math/libmath.so" import [mathPi]`
 # Elles appellent des fonctions de Ceflo (native_check_args...). Linux les trouve au
@@ -59,22 +84,27 @@ lib/math/libmath.so : lib/math/math.c $(HEADERS)
 lib/file/libfile.so : lib/file/file.c $(HEADERS)
 	$(CC) $(CFLAGS) $(LIB_FLAGS) $(VM_INCLUDES) -o $@ $<
 
-# Les tests que la VM ne sait pas encore passer (aucun pour l'instant).
-VM_MANQUE =
+# Les tests que la VM saute. module_https ne tourne qu'avec OpenSSL ; avec lui,
+# erreurs/fetch_https (https refusé) n'est vrai que pour les builds sans TLS.
+ifneq ($(TLS_CFLAGS),)
+    VM_MANQUE = fetch_https
+else
+    VM_MANQUE = module_https
+endif
 
 test : $(EXEC) libs
 	CEFLO_TEST_SKIP="$(VM_MANQUE)" tests/run.sh ./$(EXEC)
 
 # Les différences voulues (docs/VM.md) : Ceflo_ref ne charge pas les .so de la VM, et lit
 # `x += e` dans l'autre ordre. diff.sh les lance et les montre à part.
-REF_DIFFERENT = natif affectation_composee
+REF_DIFFERENT = natif affectation_composee module_https
 
 test-ref : $(EXEC)_ref
 	CEFLO_TEST_SKIP="$(REF_DIFFERENT)" tests/run.sh ./$(EXEC)_ref
 
 # Chaque test et chaque exemple doit donner la même chose avec la VM et avec l'ancien interpréteur.
 diff : $(EXEC) $(EXEC)_ref libs
-	CEFLO_TEST_SKIP="$(VM_MANQUE)" tests/diff.sh ./$(EXEC) ./$(EXEC)_ref
+	CEFLO_TEST_SKIP="$(VM_MANQUE) module_https" tests/diff.sh ./$(EXEC) ./$(EXEC)_ref
 
 # La vitesse de la VM comparée à l'ancien interpréteur (et à Python s'il est installé).
 bench : $(EXEC) $(EXEC)_ref
@@ -83,16 +113,16 @@ bench : $(EXEC) $(EXEC)_ref
 # Les tests sous AddressSanitizer, puis avec un GC qui se déclenche à chaque point sûr.
 # Avec ce GC, les récursions très profondes et les longues boucles de try sont trop lentes : chaque GC reparcourt toute la pile.
 sanitize : libs
-	$(CC) $(SANITIZE) $(VM_INCLUDES) -o $(EXEC)_asan $(FRONT) $(VM_SRC) $(LDFLAGS)
+	$(CC) $(SANITIZE) $(VM_INCLUDES) $(TLS_CFLAGS) -o $(EXEC)_asan $(FRONT) $(VM_SRC) $(LDFLAGS) $(TLS_LIBS)
 	CEFLO_TEST_SKIP="$(VM_MANQUE)" tests/run.sh ./$(EXEC)_asan
-	$(CC) $(SANITIZE) $(VM_INCLUDES) -DCEFLO_GC_STRESS -o $(EXEC)_stress $(FRONT) $(VM_SRC) $(LDFLAGS)
+	$(CC) $(SANITIZE) $(VM_INCLUDES) $(TLS_CFLAGS) -DCEFLO_GC_STRESS -o $(EXEC)_stress $(FRONT) $(VM_SRC) $(LDFLAGS) $(TLS_LIBS)
 	CEFLO_TEST_SKIP="$(VM_MANQUE) exceptions try_async memoire recursion recursion_rattrapee map_grand recursion_profonde recursion_closure recursion_methode" tests/run.sh ./$(EXEC)_stress
 
 # Cherche les fuites de mémoire. Pour un autre script : make val VAL_FILE=exemple/4_listes.cf
 # La pile de valgrind doit avoir la même taille que celle demandée par ceflo_stack_init.
 # Sans réservoir (CEFLO_NO_POOL), valgrind voit chaque objet et chaque libération.
 val : $(FRONT) $(VM_SRC) $(HEADERS)
-	$(CC) $(WARNINGS) -g -O1 -DCEFLO_NO_POOL $(VM_INCLUDES) -o $(EXEC)_val $(FRONT) $(VM_SRC) $(LDFLAGS)
+	$(CC) $(WARNINGS) -g -O1 -DCEFLO_NO_POOL $(VM_INCLUDES) $(TLS_CFLAGS) -o $(EXEC)_val $(FRONT) $(VM_SRC) $(LDFLAGS) $(TLS_LIBS)
 	$(VALGRIND) ./$(EXEC)_val $(VAL_FILE)
 
 # Installe la coloration et l'autocomplétion dans Visual Studio Code.

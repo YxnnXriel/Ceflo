@@ -56,8 +56,10 @@
 #include <arpa/inet.h>
 
 #ifdef CEFLO_TLS
+    #include <signal.h>
     #include <openssl/ssl.h>
     #include <openssl/err.h>
+    #include <openssl/x509v3.h>
 #endif
 
 #include "ceflo.h"
@@ -954,6 +956,13 @@ static void conn_close_fd(Conn *conn){
     conn->fd = -1;
 }
 
+// Ferme seulement le descripteur : fetch essaie alors l'adresse suivante avec le même SSL.
+static void conn_close_socket(Conn *conn){
+    if(conn->fd >= 0)
+        close(conn->fd);
+    conn->fd = -1;
+}
+
 static void conn_destroy(void *pointer){
     Conn *conn = pointer;
     conn_close_fd(conn);
@@ -1037,6 +1046,7 @@ static bool conn_receive(Conn *conn, bool *want_write){
                 *want_write = true;
                 return true;
             }
+            ERR_clear_error();
             conn->eof = true;
             return false;
         }
@@ -1075,6 +1085,7 @@ static int conn_flush(Conn *conn, bool *want_read){
                 *want_read = true;
                 return 0;
             }
+            ERR_clear_error();
             return -1;
         }
         #endif
@@ -1638,12 +1649,36 @@ static void server_read(VM *vm, Conn *conn){
 static SSL_CTX *tls_client_context;
 static char tls_client_ca[1024];
 
+/*
+    OpenSSL écrit sur le socket avec write() : sous Linux, un client parti donnerait
+    SIGPIPE et tuerait le programme. Le signal est ignoré dès qu'une connexion TLS
+    existe (macOS a déjà SO_NOSIGPIPE sur chaque socket).
+*/
+static void tls_ignore_sigpipe(void){
+    static bool done = false;
+    if(!done){
+        signal(SIGPIPE,SIG_IGN);
+        done = true;
+    }
+}
+
+// La dernière erreur d'OpenSSL, et la file d'erreurs vidée pour la suivante.
 static const char *tls_error_text(void){
     static char text[256];
-    unsigned long code = ERR_get_error();
+    unsigned long code = ERR_peek_last_error();
+    ERR_clear_error();
     if(code == 0)
         return "erreur TLS";
     ERR_error_string_n(code,text,sizeof(text));
+    return text;
+}
+
+// Un fichier de certificat ou de clé qu'OpenSSL ne pourra pas ouvrir : son erreur, plus claire.
+static const char *tls_file_problem(const char *path){
+    static char text[1200];
+    if(access(path,R_OK) == 0)
+        return NULL;
+    snprintf(text,sizeof(text),"`%s` : %s",path,strerror(errno));
     return text;
 }
 
@@ -1653,6 +1688,10 @@ static SSL_CTX *tls_client(const char *ca, const char **problem){
         return tls_client_context;
     if(tls_client_context != NULL)
         SSL_CTX_free(tls_client_context);
+    tls_client_context = NULL;
+    if(ca != NULL && (*problem = tls_file_problem(ca)) != NULL)
+        return NULL;
+    ERR_clear_error();
 
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     SSL_CTX_set_min_proto_version(context,TLS1_2_VERSION);
@@ -1674,7 +1713,7 @@ static SSL_CTX *tls_client(const char *ca, const char **problem){
     La poignée de main : 1 finie, 0 il faut attendre (want_write dit quoi), -1 échec.
 */
 static int tls_handshake(Conn *conn, bool *want_write){
-    ERR_clear_error();
+    ERR_clear_error();     // une erreur d'une autre connexion ne doit pas passer pour la sienne
     int done = conn->is_server ? SSL_accept(conn->ssl) : SSL_connect(conn->ssl);
     if(done == 1)
         return 1;
@@ -1749,6 +1788,14 @@ static SSL_CTX *server_tls(VM *vm, Value options){
     if(!IS_STRING(cert) || !IS_STRING(key))
         vm_error(vm,"`serve` : tls attend { cert, key }, les chemins du certificat et de sa clé");
 
+    const char *missing = tls_file_problem(AS_CSTRING(cert));
+    if(missing == NULL)
+        missing = tls_file_problem(AS_CSTRING(key));
+    if(missing != NULL)
+        vm_error(vm,"`serve` : certificat ou clé illisible (%s)",missing);
+
+    tls_ignore_sigpipe();
+    ERR_clear_error();
     SSL_CTX *context = SSL_CTX_new(TLS_server_method());
     SSL_CTX_set_min_proto_version(context,TLS1_2_VERSION);
     if(SSL_CTX_use_certificate_chain_file(context,AS_CSTRING(cert)) != 1 ||
@@ -1869,22 +1916,17 @@ static void fetch_connect_next(VM *vm, Conn *conn);
 
 // La connexion est établie : TLS, puis la requête part.
 static void fetch_connected(VM *vm, Conn *conn){
+    (void)vm;
     int yes = 1;
     setsockopt(conn->fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof(yes));
-    #ifdef CEFLO_TLS
-    if(conn->tls){
-        const char *problem = NULL;
-        SSL_CTX *context = tls_client(conn->ssl == NULL ? NULL : NULL,&problem);
-        (void)context;
-    }
-    #endif
     conn->state = CONN_SEND;
     #ifdef CEFLO_TLS
-    if(conn->tls)
+    if(conn->ssl != NULL){
+        SSL_set_fd(conn->ssl,conn->fd);
         conn->state = CONN_HANDSHAKE;
+    }
     #endif
     conn_wait(conn,POLLOUT,conn->timeout);
-    (void)vm;
 }
 
 // Essaie l'adresse suivante. Toutes ont échoué : la promesse est rejetée.
@@ -1912,7 +1954,7 @@ static void fetch_connect_next(VM *vm, Conn *conn){
         }
         conn->saved_errno = errno;
         conn_unwait(conn);
-        conn_close_fd(conn);
+        conn_close_socket(conn);
     }
 
     fetch_fail(vm,conn,"`fetch` : connexion impossible à %s:%s (%s)",conn->host,conn->port,strerror(conn->saved_errno));
@@ -2039,6 +2081,7 @@ static void conn_on_io(VM *vm, AsyncWatch *watch, void *data, short revents){
                 bool want_write = false;
                 int done = tls_handshake(conn,&want_write);
                 if(done < 0){
+                    ERR_clear_error();
                     conn_finish(conn);
                 }else if(done == 0){
                     conn_wait(conn,want_write ? POLLOUT : POLLIN,HTTP_READ_TIMEOUT);
@@ -2073,7 +2116,7 @@ static void conn_on_io(VM *vm, AsyncWatch *watch, void *data, short revents){
             if(failure != 0){
                 conn->saved_errno = failure;
                 conn_unwait(conn);
-                conn_close_fd(conn);
+                conn_close_socket(conn);
                 fetch_connect_next(vm,conn);
                 return;
             }
@@ -2142,8 +2185,7 @@ static const char *http_parse_url(const char *url, Conn *conn, const char **targ
         scheme = 7;
         strcpy(conn->port,"80");
     }else{
-        snprintf(problem,problem_size,HTTP_HAS_TLS ? "`fetch` : l'adresse doit commencer par http:// ou https:// (`%s`)" :
-            "`fetch` : l'adresse doit commencer par http:// (`%s`)",url);
+        snprintf(problem,problem_size,"`fetch` : l'adresse doit commencer par http:// (`%s`)",url);
         return problem;
     }
 
@@ -2227,8 +2269,9 @@ static Value http_fetch(VM *vm, int argc, Value *args){
     memset(&probe,0,sizeof(probe));
     const char *target = "/";
     char problem[1200];
-    if(http_parse_url(AS_CSTRING(args[0]),&probe,&target,problem,sizeof(problem)) != NULL)
-        return fetch_rejected(vm,node,http_parse_url(AS_CSTRING(args[0]),&probe,&target,problem,sizeof(problem)));
+    const char *bad = http_parse_url(AS_CSTRING(args[0]),&probe,&target,problem,sizeof(problem));
+    if(bad != NULL)
+        return fetch_rejected(vm,node,bad);
 
     #ifdef CEFLO_TLS
     SSL_CTX *context = NULL;
@@ -2304,9 +2347,17 @@ static Value http_fetch(VM *vm, int argc, Value *args){
 
     #ifdef CEFLO_TLS
     if(conn->tls){
+        tls_ignore_sigpipe();
         conn->ssl = SSL_new(context);
-        SSL_set_tlsext_host_name(conn->ssl,conn->host);
-        SSL_set1_host(conn->ssl,conn->host);
+        // Le certificat doit être celui de l'hôte : son nom, ou son adresse IP.
+        unsigned char ip[16];
+        bool literal = inet_pton(AF_INET,conn->host,ip) == 1 || inet_pton(AF_INET6,conn->host,ip) == 1;
+        if(literal){
+            X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(conn->ssl),conn->host);
+        }else{
+            SSL_set_tlsext_host_name(conn->ssl,conn->host);
+            SSL_set1_host(conn->ssl,conn->host);
+        }
     }
     #endif
 
@@ -2320,8 +2371,9 @@ static Value http_fetch(VM *vm, int argc, Value *args){
 //                          ===================================== $MODULE ==============================================
 
 
+// http.tls : true si CeFlo a été compilé avec OpenSSL (https:// et serve({ tls })).
 void http_define(VM *vm, ObjModule *module){
-    (void)vm;(void)module;
+    natives_module_set(vm,module,"tls",BOOL_VAL(HTTP_HAS_TLS),true);
 }
 
 

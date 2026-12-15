@@ -1,0 +1,62 @@
+// https : le serveur et le client avec OpenSSL (seulement dans la VM compilée avec TLS)
+import http
+
+println(http.tls)
+
+var certificat = "https/certificat.pem"
+var tls = { cert: certificat, key: "https/cle.pem" }
+
+var app = http.router()
+app.get("/", lfunc(req) { return "bonjour en https" })
+app.post("/echo", lfunc(req) { return { recu: req.json(), taille: req.body.lenght() } })
+app.post("/taille", lfunc(req) { return req.body.lenght() })
+app.get("/lent", async lfunc(req) {
+    await sleep(20)
+    return http.json({ n: req.query.n }, 201)
+})
+
+var serveur = http.serve({ port: 0, host: "127.0.0.1", tls: tls }, app)
+var base = "https://127.0.0.1:" + serveur.port
+
+var r = await http.fetch(base + "/", { ca: certificat })
+println(r.status, " ", r.ok, " ", r.body, " ", r.headers["content-type"])
+
+r = await http.fetch(base + "/echo", { method: "POST", body: { a: [1, 2, 3] }, ca: certificat })
+println(r.json().recu.a, " ", r.json().taille)
+
+// Un gros corps, en plusieurs morceaux TLS
+r = await http.fetch(base + "/taille", { method: "POST", body: "x".repeat(300000), ca: certificat })
+println(r.body)
+
+// Le nom localhost est aussi dans le certificat
+r = await http.fetch("https://localhost:" + serveur.port + "/", { ca: certificat })
+println(r.body)
+
+// Plusieurs requêtes à la fois
+var attentes = []
+for var i = 0; i < 10; i += 1 { attentes.append(http.fetch(base + "/lent?n=" + i, { ca: certificat })) }
+var total = 0
+for var a in attentes {
+    var reponse = await a
+    total += reponse.status == 201 ? 1 : 0
+}
+println("en parallèle : ", total)
+
+// Sans le certificat de confiance, le client refuse le serveur
+try { await http.fetch(base + "/") } catch e { println(e.message.starts_with("`fetch` : certificat refusé pour 127.0.0.1")) }
+
+// Un client http:// sur un port https n'obtient rien d'utilisable
+try { await http.fetch("http://127.0.0.1:" + serveur.port + "/") } catch e { println(e.message.starts_with("`fetch` :")) }
+
+// Un fichier `ca` qui n'existe pas
+try { await http.fetch(base + "/", { ca: "https/absent.pem" }) } catch e { println(e.message.starts_with("`fetch` : certificats illisibles")) }
+
+// Le serveur accepte toujours des clients après ces échecs
+println((await http.fetch(base + "/", { ca: certificat })).status)
+
+// Une clé qui n'existe pas
+try { http.serve({ port: 0, tls: { cert: certificat, key: "https/absente.pem" } }, app) } catch e { println(e.message.starts_with("`serve` : certificat ou clé illisible")) }
+try { http.serve({ port: 0, tls: "oui" }, app) } catch e { println(e.message) }
+
+serveur.close()
+println(serveur.closed)

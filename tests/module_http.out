@@ -20,7 +20,6 @@ POST
 {"methode":"POST","chemin":"/x","corps":"abc"}
 true
 true
-`fetch` : https n'est pas pris en charge, seulement http://
 `fetch` : l'adresse doit commencer par http:// (`ftp://exemple.com/`)
 a%20b%2F%C3%A9 a b/é { "a" : "1" , "b" : "x y" }
 404 text/plain; charset=utf-8

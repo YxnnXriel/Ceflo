@@ -67,7 +67,6 @@ println(simple.closed)
 
 // Les erreurs du client
 try { await http.fetch("http://127.0.0.1:1/") } catch e { println(e.message.starts_with("`fetch` : connexion impossible")) }
-try { await http.fetch("https://exemple.com/") } catch e { println(e.message) }
 try { await http.fetch("ftp://exemple.com/") } catch e { println(e.message) }
 
 // Les outils
