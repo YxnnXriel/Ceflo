@@ -39,8 +39,8 @@ compteur : 5
 lfunc!
 pending 4
 332833500
-[ { "code" : 0 , "sortie" : "un
-" } , { "code" : 3 , "sortie" : "deux
+[ { "code" : 0 , "output" : "un
+" } , { "code" : 3 , "output" : "deux
 " } ] true
 fin du script
 après la fin du script

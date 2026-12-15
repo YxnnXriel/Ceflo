@@ -121,7 +121,7 @@ const CAS = {
         try {
             const apres = (await propositionsDansFichier(premier, "from |")).map(nom);
             const noms = (await propositionsDansFichier(second, "from os import |")).map(nom);
-            return (apres.includes("os") && noms.includes("lire") && noms.includes("commande")) || `${apres} / ${noms}`;
+            return (apres.includes("os") && noms.includes("read") && noms.includes("run")) || `${apres} / ${noms}`;
         } finally {
             fs.rmSync(premier, { force: true });
             fs.rmSync(second, { force: true });

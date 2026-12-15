@@ -18,7 +18,7 @@
 
 /*
     Un fichier absent n'est pas une erreur : la fonction retourne `none` ou `false`,
-    et le script décide quoi faire. Seule une mauvaise utilisation, comme lire(3),
+    et le script décide quoi faire. Seule une mauvaise utilisation, comme read(3),
     lance une erreur.
 */
 
@@ -59,13 +59,13 @@ static bool os_read_file(const char *path, buffer_t *buffer){
     return done;
 }
 
-// lire("a.txt") : le contenu du fichier, ou none
+// read("a.txt") : le contenu du fichier, ou none
 static value_t *os_lire(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"lire",argc,1);
+    Value_check_args(node,"read",argc,1);
 
     buffer_t buffer;
-    if(!os_read_file(os_text(node,"lire",args[0]),&buffer))
+    if(!os_read_file(os_text(node,"read",args[0]),&buffer))
         return makeNone();
 
     value_t *text = makeStringLenght(buffer.data,(int)buffer.size);
@@ -73,13 +73,13 @@ static value_t *os_lire(visitor_t *visitor, ast_t *node, value_t **args, int arg
     return text;
 }
 
-// lire_lignes("a.txt") : la liste des lignes, sans leur fin de ligne, ou none
+// read_lines("a.txt") : la liste des lignes, sans leur fin de ligne, ou none
 static value_t *os_lire_lignes(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"lire_lignes",argc,1);
+    Value_check_args(node,"read_lines",argc,1);
 
     buffer_t buffer;
-    if(!os_read_file(os_text(node,"lire_lignes",args[0]),&buffer))
+    if(!os_read_file(os_text(node,"read_lines",args[0]),&buffer))
         return makeNone();
 
     value_t *lines = makeList();
@@ -115,34 +115,34 @@ static value_t *os_write(ast_t *node, const char *name, value_t **args, int argc
 
 static value_t *os_ecrire(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    return os_write(node,"ecrire",args,argc,"wb");
+    return os_write(node,"write",args,argc,"wb");
 }
 
 static value_t *os_ajouter(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    return os_write(node,"ajouter",args,argc,"ab");
+    return os_write(node,"append",args,argc,"ab");
 }
 
 static value_t *os_existe(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"existe",argc,1);
+    Value_check_args(node,"exists",argc,1);
     struct stat info;
-    return makeBool(stat(os_text(node,"existe",args[0]),&info) == 0);
+    return makeBool(stat(os_text(node,"exists",args[0]),&info) == 0);
 }
 
 static value_t *os_est_dossier(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"est_dossier",argc,1);
+    Value_check_args(node,"is_dir",argc,1);
     struct stat info;
-    return makeBool(stat(os_text(node,"est_dossier",args[0]),&info) == 0 && S_ISDIR(info.st_mode));
+    return makeBool(stat(os_text(node,"is_dir",args[0]),&info) == 0 && S_ISDIR(info.st_mode));
 }
 
-// taille("a.txt") : le nombre d'octets, ou none
+// size("a.txt") : le nombre d'octets, ou none
 static value_t *os_taille(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"taille",argc,1);
+    Value_check_args(node,"size",argc,1);
     struct stat info;
-    if(stat(os_text(node,"taille",args[0]),&info) != 0)
+    if(stat(os_text(node,"size",args[0]),&info) != 0)
         return makeNone();
     return makeNumber((double)info.st_size);
 }
@@ -151,12 +151,12 @@ static int os_compare_names(const void *left, const void *right){
     return strcmp(*(char *const *)left,*(char *const *)right);
 }
 
-// dossier(".") : les noms triés, sans `.` ni `..`, ou none
+// list_dir(".") : les noms triés, sans `.` ni `..`, ou none
 static value_t *os_dossier(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"dossier",argc,1);
+    Value_check_args(node,"list_dir",argc,1);
 
-    DIR *directory = opendir(os_text(node,"dossier",args[0]));
+    DIR *directory = opendir(os_text(node,"list_dir",args[0]));
     if(directory == NULL)
         return makeNone();
 
@@ -183,12 +183,12 @@ static value_t *os_dossier(visitor_t *visitor, ast_t *node, value_t **args, int 
     return result;
 }
 
-// creer_dossier("a/b/c") crée aussi les dossiers parents, et accepte un dossier qui existe déjà.
+// make_dir("a/b/c") crée aussi les dossiers parents, et accepte un dossier qui existe déjà.
 static value_t *os_creer_dossier(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"creer_dossier",argc,1);
+    Value_check_args(node,"make_dir",argc,1);
 
-    const char *text = os_text(node,"creer_dossier",args[0]);
+    const char *text = os_text(node,"make_dir",args[0]);
     if(text[0] == '\0')
         return makeBool(false);
 
@@ -213,22 +213,22 @@ static value_t *os_creer_dossier(visitor_t *visitor, ast_t *node, value_t **args
 // supprimer enlève un fichier ou un dossier vide : jamais un dossier avec son contenu.
 static value_t *os_supprimer(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"supprimer",argc,1);
-    return makeBool(remove(os_text(node,"supprimer",args[0])) == 0);
+    Value_check_args(node,"remove",argc,1);
+    return makeBool(remove(os_text(node,"remove",args[0])) == 0);
 }
 
 static value_t *os_renommer(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"renommer",argc,2);
-    return makeBool(rename(os_text(node,"renommer",args[0]),os_text(node,"renommer",args[1])) == 0);
+    Value_check_args(node,"rename",argc,2);
+    return makeBool(rename(os_text(node,"rename",args[0]),os_text(node,"rename",args[1])) == 0);
 }
 
 static value_t *os_copier(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"copier",argc,2);
-    const char *target = os_text(node,"copier",args[1]);
+    Value_check_args(node,"copy",argc,2);
+    const char *target = os_text(node,"copy",args[1]);
 
-    FILE *input = fopen(os_text(node,"copier",args[0]),"rb");
+    FILE *input = fopen(os_text(node,"copy",args[0]),"rb");
     if(input == NULL)
         return makeBool(false);
 
@@ -251,14 +251,14 @@ static value_t *os_copier(visitor_t *visitor, ast_t *node, value_t **args, int a
     return makeBool(done);
 }
 
-// chemin("a", "b", "c.txt") donne "a/b/c.txt", sans doubler les `/`
+// join_path("a", "b", "c.txt") donne "a/b/c.txt", sans doubler les `/`
 static value_t *os_chemin(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
     buffer_t buffer;
     newBuffer(&buffer);
 
     for(int i = 0; i < argc; i++){
-        Value_check_type(node,"chemin",args[i],STRING);
+        Value_check_type(node,"join_path",args[i],STRING);
         string_t *part = AS_STRING(args[i]);
         if(part->lenght == 0)
             continue;
@@ -277,7 +277,7 @@ static value_t *os_chemin(visitor_t *visitor, ast_t *node, value_t **args, int a
 
 static value_t *os_dossier_courant(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;(void)args;
-    Value_check_args(node,"dossier_courant",argc,0);
+    Value_check_args(node,"cwd",argc,0);
 
     char *path = getcwd(NULL,0);
     if(path == NULL)
@@ -289,8 +289,8 @@ static value_t *os_dossier_courant(visitor_t *visitor, ast_t *node, value_t **ar
 
 static value_t *os_changer_dossier(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"changer_dossier",argc,1);
-    return makeBool(chdir(os_text(node,"changer_dossier",args[0])) == 0);
+    Value_check_args(node,"chdir",argc,1);
+    return makeBool(chdir(os_text(node,"chdir",args[0])) == 0);
 }
 
 // env("HOME") : la valeur de la variable d'environnement, ou none
@@ -310,11 +310,11 @@ static int os_exit_code(int status){
     return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
 }
 
-// commande("ls") : { code: 0, sortie: "..." }. Le texte passe par le shell.
+// run("ls") : { code: 0, output: "..." }. Le texte passe par le shell.
 static value_t *os_commande(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"commande",argc,1);
-    const char *command = os_text(node,"commande",args[0]);
+    Value_check_args(node,"run",argc,1);
+    const char *command = os_text(node,"run",args[0]);
 
     // Ce qui attend d'être affiché doit sortir avant le texte de la commande.
     fflush(stdout);
@@ -330,12 +330,12 @@ static value_t *os_commande(visitor_t *visitor, ast_t *node, value_t **args, int
 
     value_t *result = makeMap();
     Value_map_set_name(result,"code",makeNumber(code));
-    Value_map_set_name(result,"sortie",makeStringLenght(buffer.data,(int)buffer.size));
+    Value_map_set_name(result,"output",makeStringLenght(buffer.data,(int)buffer.size));
     Buffer_Free(&buffer);
     return result;
 }
 
-// Le travail de commande_async, dans sa fibre : la sortie est lue sans bloquer la boucle.
+// Le travail de run_async, dans sa fibre : la sortie est lue sans bloquer la boucle.
 static value_t *os_commande_run(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)argc;
     const char *command = AS_STRING(args[0])->str;
@@ -375,25 +375,25 @@ static value_t *os_commande_run(visitor_t *visitor, ast_t *node, value_t **args,
     if(done){
         result = makeMap();
         Value_map_set_name(result,"code",makeNumber(code));
-        Value_map_set_name(result,"sortie",makeStringLenght(buffer.data,(int)buffer.size));
+        Value_map_set_name(result,"output",makeStringLenght(buffer.data,(int)buffer.size));
     }
     Buffer_Free(&buffer);
     return result;
 }
 
-// commande_async("ls") : une promesse de { code, sortie }. Les autres fibres avancent pendant ce temps.
+// run_async("ls") : une promesse de { code, output }. Les autres fibres avancent pendant ce temps.
 static value_t *os_commande_async(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"commande_async",argc,1);
-    os_text(node,"commande_async",args[0]);
-    return async_spawn(makeBuiltin("commande_async",&os_commande_run),args,argc);
+    Value_check_args(node,"run_async",argc,1);
+    os_text(node,"run_async",args[0]);
+    return async_spawn(makeBuiltin("run_async",&os_commande_run),args,argc);
 }
 
-// lancer("make") : la commande affiche directement son texte, et on reçoit son code de sortie.
+// spawn("make") : la commande affiche directement son texte, et on reçoit son code de sortie.
 static value_t *os_lancer(visitor_t *visitor, ast_t *node, value_t **args, int argc){
     (void)visitor;
-    Value_check_args(node,"lancer",argc,1);
-    const char *command = os_text(node,"lancer",args[0]);
+    Value_check_args(node,"spawn",argc,1);
+    const char *command = os_text(node,"spawn",args[0]);
     fflush(stdout);
     return makeNumber(os_exit_code(system(command)));
 }
@@ -404,25 +404,25 @@ typedef struct{
 }os_function;
 
 static const os_function Os_List[] = {
-    {"lire",&os_lire},
-    {"lire_lignes",&os_lire_lignes},
-    {"ecrire",&os_ecrire},
-    {"ajouter",&os_ajouter},
-    {"existe",&os_existe},
-    {"est_dossier",&os_est_dossier},
-    {"taille",&os_taille},
-    {"dossier",&os_dossier},
-    {"creer_dossier",&os_creer_dossier},
-    {"supprimer",&os_supprimer},
-    {"renommer",&os_renommer},
-    {"copier",&os_copier},
-    {"chemin",&os_chemin},
-    {"dossier_courant",&os_dossier_courant},
-    {"changer_dossier",&os_changer_dossier},
+    {"read",&os_lire},
+    {"read_lines",&os_lire_lignes},
+    {"write",&os_ecrire},
+    {"append",&os_ajouter},
+    {"exists",&os_existe},
+    {"is_dir",&os_est_dossier},
+    {"size",&os_taille},
+    {"list_dir",&os_dossier},
+    {"make_dir",&os_creer_dossier},
+    {"remove",&os_supprimer},
+    {"rename",&os_renommer},
+    {"copy",&os_copier},
+    {"join_path",&os_chemin},
+    {"cwd",&os_dossier_courant},
+    {"chdir",&os_changer_dossier},
     {"env",&os_env},
-    {"commande",&os_commande},
-    {"commande_async",&os_commande_async},
-    {"lancer",&os_lancer},
+    {"run",&os_commande},
+    {"run_async",&os_commande_async},
+    {"spawn",&os_lancer},
     {NULL,NULL}
 };
 

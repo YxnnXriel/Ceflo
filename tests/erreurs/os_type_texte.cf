@@ -1,3 +1,3 @@
-// attendu: erreur: `ecrire` attend un argument de type str, pas number
-from os import ecrire
-ecrire("a", 1)
+// attendu: erreur: `write` attend un argument de type str, pas number
+from os import write
+write("a", 1)

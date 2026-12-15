@@ -121,9 +121,9 @@ match teinte {
 }
 
 // Les fichiers et le système
-from os import [lire_lignes, dossier, commande]
-println(dossier("."))
-println(commande("date").sortie)
+from os import [read_lines, list_dir, run]
+println(list_dir("."))
+println(run("date").output)
 
 // Pour changer de type, on le demande
 var saisie = @int("42")

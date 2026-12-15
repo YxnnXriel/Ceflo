@@ -120,47 +120,47 @@ const METHODS = {
 const STANDARD_MODULES = {
     os: {
         source: `
-            func lire(chemin::str) { return "" }
-            func lire_lignes(chemin::str) { return [""] }
-            func ecrire(chemin::str, texte::str) : bool { }
-            func ajouter(chemin::str, texte::str) : bool { }
-            func existe(chemin::str) : bool { }
-            func est_dossier(chemin::str) : bool { }
-            func taille(chemin::str) { return 0 }
-            func dossier(chemin::str) { return [""] }
-            func creer_dossier(chemin::str) : bool { }
-            func supprimer(chemin::str) : bool { }
-            func renommer(ancien::str, nouveau::str) : bool { }
-            func copier(source::str, cible::str) : bool { }
-            func chemin(a, b) : str { }
-            func dossier_courant() { return "" }
-            func changer_dossier(chemin::str) : bool { }
+            func read(chemin::str) { return "" }
+            func read_lines(chemin::str) { return [""] }
+            func write(chemin::str, texte::str) : bool { }
+            func append(chemin::str, texte::str) : bool { }
+            func exists(chemin::str) : bool { }
+            func is_dir(chemin::str) : bool { }
+            func size(chemin::str) { return 0 }
+            func list_dir(chemin::str) { return [""] }
+            func make_dir(chemin::str) : bool { }
+            func remove(chemin::str) : bool { }
+            func rename(ancien::str, nouveau::str) : bool { }
+            func copy(source::str, cible::str) : bool { }
+            func join_path(a, b) : str { }
+            func cwd() { return "" }
+            func chdir(chemin::str) : bool { }
             func env(nom::str) { return "" }
-            func commande(texte::str) { return { code: 0, sortie: "" } }
-            func commande_async(texte::str) { return none }
-            func lancer(texte::str) : number { }
+            func run(texte::str) { return { code: 0, output: "" } }
+            func run_async(texte::str) { return none }
+            func spawn(texte::str) : number { }
         `,
-        variadic: { chemin: ["a", "b..."] },
+        variadic: { join_path: ["a", "b..."] },
         docs: {
-            lire: "Le contenu du fichier, ou `none` s'il ne peut pas être lu.",
-            lire_lignes: "La liste des lignes, sans leur fin de ligne, ou `none`.",
-            ecrire: "Remplace le contenu du fichier. Retourne `false` en cas d'échec.",
-            ajouter: "Ajoute à la fin du fichier, et le crée s'il manque. Retourne `false` en cas d'échec.",
-            existe: "`true` si le fichier ou le dossier existe.",
-            est_dossier: "`true` si c'est un dossier.",
-            taille: "Le nombre d'octets, ou `none`.",
-            dossier: "Les noms triés du dossier, ou `none`.",
-            creer_dossier: "Crée le dossier et ses parents. Un dossier qui existe déjà convient.",
-            supprimer: "Enlève un fichier ou un dossier vide.",
-            renommer: "Renomme ou déplace. Retourne `false` en cas d'échec.",
-            copier: "Copie un fichier. Retourne `false` en cas d'échec.",
-            chemin: "Assemble un chemin : `chemin(\"a\", \"b.txt\")` donne `a/b.txt`.",
-            dossier_courant: "Le dossier de travail, ou `none`.",
-            changer_dossier: "Change le dossier de travail. Retourne `false` en cas d'échec.",
+            read: "Le contenu du fichier, ou `none` s'il ne peut pas être lu.",
+            read_lines: "La liste des lignes, sans leur fin de ligne, ou `none`.",
+            write: "Remplace le contenu du fichier. Retourne `false` en cas d'échec.",
+            append: "Ajoute à la fin du fichier, et le crée s'il manque. Retourne `false` en cas d'échec.",
+            exists: "`true` si le fichier ou le dossier existe.",
+            is_dir: "`true` si c'est un dossier.",
+            size: "Le nombre d'octets, ou `none`.",
+            list_dir: "Les noms triés du dossier, ou `none`.",
+            make_dir: "Crée le dossier et ses parents. Un dossier qui existe déjà convient.",
+            remove: "Enlève un fichier ou un dossier vide.",
+            rename: "Renomme ou déplace. Retourne `false` en cas d'échec.",
+            copy: "Copie un fichier. Retourne `false` en cas d'échec.",
+            join_path: "Assemble un chemin : `join_path(\"a\", \"b.txt\")` donne `a/b.txt`.",
+            cwd: "Le dossier de travail, ou `none`.",
+            chdir: "Change le dossier de travail. Retourne `false` en cas d'échec.",
             env: "La valeur de la variable d'environnement, ou `none`.",
-            commande: "Lance la commande dans le shell, et retourne `{ code, sortie }`, ou `none`.",
-            commande_async: "Comme `commande`, sans bloquer les autres fibres : une promesse de `{ code, sortie }`.",
-            lancer: "Lance la commande dans le shell : elle affiche son texte. Retourne son code de sortie.",
+            run: "Lance la commande dans le shell, et retourne `{ code, output }`, ou `none`.",
+            run_async: "Comme `run`, sans bloquer les autres fibres : une promesse de `{ code, output }`.",
+            spawn: "Lance la commande dans le shell : elle affiche son texte. Retourne son code de sortie.",
         },
     },
     json: {

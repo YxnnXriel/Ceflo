@@ -13,7 +13,7 @@
     // println, print, input, nextInt, exit, format, printf et argv.
     void natives_define_core(VM *vm, int argc, char **argv);
 
-    // Les modules compilés dans l'interpréteur : `from os import [lire]`.
+    // Les modules compilés dans l'interpréteur : `from os import [read]`.
     // Retourne NULL si `name` (os, console...) n'en est pas un.
     ObjModule *natives_standard_module(VM *vm, const char *name);
 

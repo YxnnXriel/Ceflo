@@ -1017,7 +1017,7 @@ static ast_t *parser_parse_include(parser_t *parser){
 
 /**
  * @brief import os  /  import geometrie.formes  /  import "outils.cf" as outils
- *        Le module entier arrive dans un map : os.lire("a.txt")
+ *        Le module entier arrive dans un map : os.read("a.txt")
  */
 static ast_t *parser_parse_import(parser_t *parser){
     ast_t *include = parser_new_node(parser,AST_INCLUDE);

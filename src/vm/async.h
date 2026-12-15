@@ -119,7 +119,7 @@
     Value async_promise_construct(VM *vm, int argc, Value *args);
     void async_print_promise(VM *vm, struct STRUCT_BUFFER *buffer, ObjPromise *promise);
 
-    // Une surveillance de descripteur pour la boucle (os.commande_async) : `callback` est
+    // Une surveillance de descripteur pour la boucle (os.run_async) : `callback` est
     // appelé quand fd est prêt ; `release` libère `data` à la fin ; `keep` reste en vie.
     typedef struct AsyncWatch AsyncWatch;
     typedef void (*AsyncWatchFn)(VM *vm, AsyncWatch *watch, void *data, short revents);

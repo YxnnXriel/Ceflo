@@ -1,3 +1,3 @@
-// attendu: erreur: `lire` attend un argument de type str, pas number
-from os import lire
-lire(3)
+// attendu: erreur: `read` attend un argument de type str, pas number
+from os import read
+read(3)

@@ -138,7 +138,7 @@ println(await Promise.all(toutes).then(somme))
 import os
 var tic = 0
 var horloge = setInterval(lfunc() { tic += 1 }, 10)
-var commandes = await Promise.all([os.commande_async("sleep 0.1; echo un"), os.commande_async("echo deux; exit 3")])
+var commandes = await Promise.all([os.run_async("sleep 0.1; echo un"), os.run_async("echo deux; exit 3")])
 clearInterval(horloge)
 println(commandes, " ", tic > 2)
 

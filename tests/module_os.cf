@@ -2,80 +2,80 @@
 from os import *
 
 var base = argv[1]
-func ici(nom) { return chemin(base, nom) }
+func ici(nom) { return join_path(base, nom) }
 
 // chemin
-println(chemin("a", "b", "c.txt"), " ", chemin("a/", "/b"), " ", chemin("", "a", ""), " ", chemin("/", "a"), " [", chemin(), "]")
+println(join_path("a", "b", "c.txt"), " ", join_path("a/", "/b"), " ", join_path("", "a", ""), " ", join_path("/", "a"), " [", join_path(), "]")
 
 // Dossiers
-println(existe(base), " ", creer_dossier(chemin(base, "x/y/z")), " ", existe(base), " ", est_dossier(base))
-println(creer_dossier(chemin(base, "x")), " ", creer_dossier(""), " ", dossier(base))
+println(exists(base), " ", make_dir(join_path(base, "x/y/z")), " ", exists(base), " ", is_dir(base))
+println(make_dir(join_path(base, "x")), " ", make_dir(""), " ", list_dir(base))
 
 // Écrire, ajouter, lire
 var f = ici("note.txt")
-println(lire(f), " ", lire_lignes(f), " ", taille(f), " ", existe(f), " ", est_dossier(f))
-println(ecrire(f, "un\ndeux\n"), " ", lire(f) == "un\ndeux\n", " ", taille(f), " ", existe(f), " ", est_dossier(f))
-println(ajouter(f, "trois"), " ", lire_lignes(f), " ", taille(f))
+println(read(f), " ", read_lines(f), " ", size(f), " ", exists(f), " ", is_dir(f))
+println(write(f, "un\ndeux\n"), " ", read(f) == "un\ndeux\n", " ", size(f), " ", exists(f), " ", is_dir(f))
+println(append(f, "trois"), " ", read_lines(f), " ", size(f))
 
 // Écrire remplace, et ajouter crée le fichier s'il manque
-println(ecrire(f, "neuf"), " ", lire(f))
-println(ajouter(ici("cree.txt"), "x"), " ", lire(ici("cree.txt")))
+println(write(f, "neuf"), " ", read(f))
+println(append(ici("cree.txt"), "x"), " ", read(ici("cree.txt")))
 
 // Ce qui ne marche pas donne none ou false, sans arrêter le script
-println(ecrire(ici("absent/a.txt"), "x"), " ", ajouter(ici("absent/a.txt"), "x"), " ", lire(base), " ", dossier(f), " ", dossier(ici("rien")), " ", taille(ici("rien")))
-println(creer_dossier(chemin(f, "dessous")), " ", creer_dossier(f))
+println(write(ici("absent/a.txt"), "x"), " ", append(ici("absent/a.txt"), "x"), " ", read(base), " ", list_dir(f), " ", list_dir(ici("rien")), " ", size(ici("rien")))
+println(make_dir(join_path(f, "dessous")), " ", make_dir(f))
 
 // Lignes : vide, Windows, sans fin de ligne, lignes vides
 var g = ici("lignes.txt")
-ecrire(g, "")
-println(lire_lignes(g), " [", lire(g), "] ", taille(g))
-ecrire(g, "a\r\n\r\nb\n\nc")
-println(lire_lignes(g))
-ecrire(g, "\n")
-println(lire_lignes(g))
+write(g, "")
+println(read_lines(g), " [", read(g), "] ", size(g))
+write(g, "a\r\n\r\nb\n\nc")
+println(read_lines(g))
+write(g, "\n")
+println(read_lines(g))
 
 // Un texte avec un octet nul se lit et s'écrit en entier
-ecrire(g, "a\0b")
-println(taille(g), " ", lire(g).lenght())
+write(g, "a\0b")
+println(size(g), " ", read(g).lenght())
 
 // Renommer et copier
-println(renommer(f, ici("nom.txt")), " ", existe(f), " ", lire(ici("nom.txt")))
-println(copier(ici("nom.txt"), ici("copie.txt")), " ", lire(ici("copie.txt")), " ", lire(ici("nom.txt")))
-println(copier(ici("rien"), ici("autre")), " ", existe(ici("autre")), " ", renommer(ici("rien"), ici("autre")))
-println(dossier(base))
+println(rename(f, ici("nom.txt")), " ", exists(f), " ", read(ici("nom.txt")))
+println(copy(ici("nom.txt"), ici("copie.txt")), " ", read(ici("copie.txt")), " ", read(ici("nom.txt")))
+println(copy(ici("rien"), ici("autre")), " ", exists(ici("autre")), " ", rename(ici("rien"), ici("autre")))
+println(list_dir(base))
 
 // Supprimer : un fichier ou un dossier vide, jamais un dossier plein
-println(supprimer(ici("copie.txt")), " ", supprimer(ici("copie.txt")), " ", supprimer(ici("x")), " ", existe(ici("x")))
-println(supprimer(ici("x/y/z")), " ", existe(ici("x/y")), " ", existe(ici("x/y/z")))
+println(remove(ici("copie.txt")), " ", remove(ici("copie.txt")), " ", remove(ici("x")), " ", exists(ici("x")))
+println(remove(ici("x/y/z")), " ", exists(ici("x/y")), " ", exists(ici("x/y/z")))
 
 // Le dossier courant
-var depart = dossier_courant()
-println(changer_dossier(ici("x")), " ", dossier_courant() == depart, " ", dossier(".") , " ", changer_dossier("rien"))
-println(changer_dossier(depart), " ", dossier_courant() == depart)
+var depart = cwd()
+println(chdir(ici("x")), " ", cwd() == depart, " ", list_dir(".") , " ", chdir("rien"))
+println(chdir(depart), " ", cwd() == depart)
 
 // L'environnement
 println(env("CEFLO_RIEN_DU_TOUT"), " ", env("PATH") != none)
 
 // commande garde le texte, lancer l'affiche
-var r = commande("printf 'bonjour\nmonde\n'; exit 3")
-println(r, " ", r.code, " ", r.sortie.split("\n")[1])
-println(commande("true").code, " ", commande("false").code, " ", commande("kill -9 $$").code, " [", commande("true").sortie, "]")
+var r = run("printf 'bonjour\nmonde\n'; exit 3")
+println(r, " ", r.code, " ", r.output.split("\n")[1])
+println(run("true").code, " ", run("false").code, " ", run("kill -9 $$").code, " [", run("true").output, "]")
 print("avant ")
-println(lancer("echo pendant"))
-println(lancer("exit 7"), " ", lancer("commande_qui_nexiste_pas 2>/dev/null"))
+println(spawn("echo pendant"))
+println(spawn("exit 7"), " ", spawn("commande_qui_nexiste_pas 2>/dev/null"))
 print("ordre ")
-println(commande("echo garde").sortie)
+println(run("echo garde").output)
 
 // Du gros : plus long que le tampon de lecture
 var grand = "abcdefghij" * 2000
-ecrire(ici("grand.txt"), grand)
-println(lire(ici("grand.txt")) == grand, " ", taille(ici("grand.txt")), " ", commande("cat '" + ici("grand.txt") + "'").sortie == grand)
+write(ici("grand.txt"), grand)
+println(read(ici("grand.txt")) == grand, " ", size(ici("grand.txt")), " ", run("cat '" + ici("grand.txt") + "'").output == grand)
 
 // Un nom seul, et plusieurs imports du même module
-from os import existe
-from os import [env, lire]
+from os import exists
+from os import [env, read]
 func dans_fonction() {
-    from os import taille
-    return taille(ici("grand.txt"))
+    from os import size
+    return size(ici("grand.txt"))
 }
 println(dans_fonction())

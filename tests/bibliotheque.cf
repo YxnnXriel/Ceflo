@@ -53,7 +53,7 @@ println(gens.sort(lfunc(x, y) { return x.age - y.age }).map(lfunc(p) { return p.
 
 // import : un module entier dans un map
 import os
-println(type(os), " ", os.existe("bibliotheque.cf"))
+println(type(os), " ", os.exists("bibliotheque.cf"))
 import modules.outils
 println(outils.double(21), " ", outils.VERSION, " ", outils.has("secret"))
 import "modules/outils.cf" as o

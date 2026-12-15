@@ -1,3 +1,3 @@
-// attendu: erreur: `lire` prend 1 argument(s), mais en reçoit 2
-from os import lire
-lire("a", "b")
+// attendu: erreur: `read` prend 1 argument(s), mais en reçoit 2
+from os import read
+read("a", "b")

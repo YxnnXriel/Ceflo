@@ -4,7 +4,7 @@
     #include "visitor.h"
 
     /*
-        Les modules compilés dans l'interpréteur : `from os import [lire]` ou `import json`.
+        Les modules compilés dans l'interpréteur : `from os import [read]` ou `import json`.
         Un fichier du même nom trouvé par le chemin passe avant eux.
     */
     typedef struct{

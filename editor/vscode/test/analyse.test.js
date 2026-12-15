@@ -386,11 +386,11 @@ test("les fonctions de CeFlo et des modules", () => {
     montre("input(|", "input(texte...) : str", "texte...");
     montre("var t = input(format(|", "format(texte) : str", "texte");
 
-    const lire = montre("from os import *\nlire(|", "lire(chemin::str)", "chemin::str");
+    const lire = montre("from os import *\nread(|", "read(chemin::str)", "chemin::str");
     assert.match(lire.doc, /none/);
-    montre("from os import [ecrire]\necrire(\"a\", |", "ecrire(chemin::str, texte::str) : bool", "texte::str");
-    montre('from os import *\nchemin("a", "b", "c", |', "chemin(a, b...) : str", "b...");
-    assert.strictEqual(aide("from os import [lire]\necrire(|"), null);
+    montre("from os import [write]\nwrite(\"a\", |", "write(chemin::str, texte::str) : bool", "texte::str");
+    montre('from os import *\njoin_path("a", "b", "c", |', "join_path(a, b...) : str", "b...");
+    assert.strictEqual(aide("from os import [read]\nwrite(|"), null);
 });
 
 test("les méthodes des listes, des maps et des chaînes", () => {
@@ -490,11 +490,11 @@ const REFUSES = [
         ['struct P { func __init__(a) { } }\nnew P(1, 2)', "P", "`P` n'a pas de __init__ qui prend 2 argument(s)"],
         ['struct P { func f(x::int) { } }\nvar p = new P()\np.f("a")', '"a"', "`x` est de type int, pas str"],
         ['struct P { func f(x) { } }\nvar p = new P()\np.f()', "f", "`f` prend 1 argument(s), mais en reçoit 0"],
-        ['from os import lire\nlire(3)', "3", "`lire` attend un argument de type str, pas number"],
-        ['from os import *\necrire("a", [])', "[]", "`ecrire` attend un argument de type str, pas list"],
-        ['from os import lire\nlire("a", "b")', "lire", "`lire` prend 1 argument(s), mais en reçoit 2"],
-        ['from os import existe\nvar a::int = existe("a")', 'existe("a")', "`a` est de type int, pas bool"],
-        ['from os import chemin\nvar a::int = chemin("a", "b")', 'chemin("a", "b")', "`a` est de type int, pas str"],
+        ['from os import read\nread(3)', "3", "`read` attend un argument de type str, pas number"],
+        ['from os import *\nwrite("a", [])', "[]", "`write` attend un argument de type str, pas list"],
+        ['from os import read\nread("a", "b")', "read", "`read` prend 1 argument(s), mais en reçoit 2"],
+        ['from os import exists\nvar a::int = exists("a")', 'exists("a")', "`a` est de type int, pas bool"],
+        ['from os import join_path\nvar a::int = join_path("a", "b")', 'join_path("a", "b")', "`a` est de type int, pas str"],
         ['var s = "a"\ns.rien()', "rien", "str n'a pas de méthode `rien`"],
         ["var n = 1\nn.rien", "rien", "number n'a pas d'attribut `rien`"],
         ['[1].rien()', "rien", "list n'a pas de méthode `rien`"],
@@ -585,9 +585,9 @@ test("aucune erreur quand le code peut être juste", () => {
         'from "a.cf" import x',
         "struct S { var a::int; func __init__() { } func __init__(x) { a = x } }\nnew S()\nnew S(1)",
         "func f() : none { return }\nf()",
-        // os : une fonction qui peut échouer ne donne pas de type sûr, et le nombre d'arguments de chemin est libre
-        'from os import lire\nvar a::int = lire("a")',
-        'from os import *\nvar a::str = chemin("a")\nvar b::str = chemin("a", "b", "c")\nvar c::number = lancer("true")\nvar d::bool = existe("a")',
+        // os : une fonction qui peut échouer ne donne pas de type sûr, et le nombre d'arguments de join_path est libre
+        'from os import read\nvar a::int = read("a")',
+        'from os import *\nvar a::str = join_path("a")\nvar b::str = join_path("a", "b", "c")\nvar c::number = spawn("true")\nvar d::bool = exists("a")',
         "func f() : int",
         "func f() : int {",
         "struct S { }\nfunc f() : S { }",
@@ -603,7 +603,7 @@ test("aucune erreur quand le code peut être juste", () => {
         "enum C { A }\nvar t = { [C.A]: 1 }\nt[C.A] = 2",
         "enum C {\n    A,\n    B = -3,\n    D = \"x\",\n}\nvar x::int = 1\nx = 2",
         "enum C { A B }\nvar x::int = 1",
-        "from os import lire\nenum C { A }\nlire(\"a\")",
+        "from os import read\nenum C { A }\nread(\"a\")",
     ];
     for (const source of accepte) correct(source);
 });
@@ -685,34 +685,34 @@ test("le module os", (t) => {
 
     // Il est proposé après from, et ses fonctions après import
     assert.strictEqual(run("from |", options).find((i) => i.label === "os").detail, "module fourni par CeFlo");
-    includes("from os import |", ["lire", "ecrire", "dossier", "commande", "chemin"], options);
-    includes("from os import [lire, |", ["ecrire"], options);
-    excludes("from os import [lire, |", ["lire"], options);
+    includes("from os import |", ["read", "write", "list_dir", "run", "join_path"], options);
+    includes("from os import [read, |", ["write"], options);
+    excludes("from os import [read, |", ["read"], options);
 
     // Ses fonctions ont une description, et leurs parenthèses quand on les appelle
-    const lire = run('from os import *\n|').find((i) => i.label === "lire");
-    assert.strictEqual(lire.detail, "lire(chemin)");
-    assert.strictEqual(lire.snippet, "lire($0)");
+    const lire = run('from os import *\n|').find((i) => i.label === "read");
+    assert.strictEqual(lire.detail, "read(chemin)");
+    assert.strictEqual(lire.snippet, "read($0)");
     assert.match(lire.doc, /none/);
-    assert.strictEqual(run('from os import *\n|').find((i) => i.label === "chemin").detail, "chemin(a, b...)");
+    assert.strictEqual(run('from os import *\n|').find((i) => i.label === "join_path").detail, "join_path(a, b...)");
 
     // Leur résultat se complète
-    includes('from os import *\nlire("a").|', ["split", "lenght"]);
-    includes('from os import *\nvar l = lire_lignes("a")\nl.|', ["append"]);
-    includes('from os import *\nlire_lignes("a")[0].|', ["split"]);
-    includes('from os import *\nfor var nom in dossier(".") { nom.| }', ["split"]);
-    includes('from os import *\ncommande("ls").|', ["code", "sortie", "keys"]);
-    includes('from os import *\ncommande("ls").sortie.|', ["split"]);
-    includes('from os import *\nchemin("a").|', ["split"]);
+    includes('from os import *\nread("a").|', ["split", "lenght"]);
+    includes('from os import *\nvar l = read_lines("a")\nl.|', ["append"]);
+    includes('from os import *\nread_lines("a")[0].|', ["split"]);
+    includes('from os import *\nfor var nom in list_dir(".") { nom.| }', ["split"]);
+    includes('from os import *\nrun("ls").|', ["code", "output", "keys"]);
+    includes('from os import *\nrun("ls").output.|', ["split"]);
+    includes('from os import *\njoin_path("a").|', ["split"]);
 
     // Seules les fonctions importées existent
-    excludes('from os import [lire]\n|', ["ecrire"]);
-    excludes("|", ["lire"]);
+    excludes('from os import [read]\n|', ["write"]);
+    excludes("|", ["read"]);
 
     // Un fichier os.cf du projet passe avant le module, comme à l'exécution
     fs.writeFileSync(path.join(dir, "os.cf"), "func a_moi() { }\n");
     includes("from os import |", ["a_moi"], options);
-    excludes("from os import |", ["lire"], options);
+    excludes("from os import |", ["read"], options);
     assert.strictEqual(run("from |", options).find((i) => i.label === "os").detail, "module");
 });
 

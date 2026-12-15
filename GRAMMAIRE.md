@@ -401,35 +401,35 @@ func main(argv) {
 ### Le module `os`
 
 ```go
-from os import [lire_lignes, dossier, commande]
+from os import [read_lines, list_dir, run]
 
-for var nom in dossier(".") {
+for var nom in list_dir(".") {
     println(nom)
 }
-println(commande("date").sortie)
+println(run("date").output)
 ```
 
-Ce qui échoue, comme un fichier absent, retourne `none` ou `false`, et le script décide quoi faire. Seule une mauvaise utilisation, comme `lire(3)`, lance une erreur.
+Ce qui échoue, comme un fichier absent, retourne `none` ou `false`, et le script décide quoi faire. Seule une mauvaise utilisation, comme `read(3)`, lance une erreur.
 
 | Fonction | Rôle | Si ça échoue |
 | --- | --- | --- |
-| `lire(chemin)` | le contenu du fichier | `none` |
-| `lire_lignes(chemin)` | la liste des lignes, sans leur fin de ligne | `none` |
-| `ecrire(chemin, texte)` | remplace le contenu du fichier | `false` |
-| `ajouter(chemin, texte)` | ajoute à la fin, et crée le fichier s'il manque | `false` |
-| `existe(chemin)` | le fichier ou le dossier existe-t-il ? | `false` |
-| `est_dossier(chemin)` | est-ce un dossier ? | `false` |
-| `taille(chemin)` | le nombre d'octets | `none` |
-| `dossier(chemin)` | les noms triés, sans `.` ni `..` | `none` |
-| `creer_dossier(chemin)` | crée le dossier et ses parents ; un dossier existant convient | `false` |
-| `supprimer(chemin)` | enlève un fichier ou un dossier vide, jamais un dossier plein | `false` |
-| `renommer(ancien, nouveau)` | renomme ou déplace | `false` |
-| `copier(source, cible)` | copie un fichier | `false` |
-| `chemin(a, b...)` | assemble un chemin, sans doubler les `/` | |
-| `dossier_courant()` | le dossier de travail | `none` |
-| `changer_dossier(chemin)` | change le dossier de travail | `false` |
+| `read(chemin)` | le contenu du fichier | `none` |
+| `read_lines(chemin)` | la liste des lignes, sans leur fin de ligne | `none` |
+| `write(chemin, texte)` | remplace le contenu du fichier | `false` |
+| `append(chemin, texte)` | ajoute à la fin, et crée le fichier s'il manque | `false` |
+| `exists(chemin)` | le fichier ou le dossier existe-t-il ? | `false` |
+| `is_dir(chemin)` | est-ce un dossier ? | `false` |
+| `size(chemin)` | le nombre d'octets | `none` |
+| `list_dir(chemin)` | les noms triés, sans `.` ni `..` | `none` |
+| `make_dir(chemin)` | crée le dossier et ses parents ; un dossier existant convient | `false` |
+| `remove(chemin)` | enlève un fichier ou un dossier vide, jamais un dossier plein | `false` |
+| `rename(ancien, nouveau)` | renomme ou déplace | `false` |
+| `copy(source, cible)` | copie un fichier | `false` |
+| `join_path(a, b...)` | assemble un chemin, sans doubler les `/` | |
+| `cwd()` | le dossier de travail | `none` |
+| `chdir(chemin)` | change le dossier de travail | `false` |
 | `env(nom)` | la valeur d'une variable d'environnement | `none` |
-| `commande(texte)` | lance dans le shell, et retourne `{ code, sortie }` | `none` |
-| `lancer(texte)` | lance dans le shell, la commande affiche son texte ; retourne son code de sortie | `-1` |
+| `run(texte)` | lance dans le shell, et retourne `{ code, output }` | `none` |
+| `spawn(texte)` | lance dans le shell, la commande affiche son texte ; retourne son code de sortie | `-1` |
 
-`commande` et `lancer` passent leur texte au shell. Un texte qui vient de l'extérieur, comme un argument du script, peut donc lancer autre chose que prévu : il ne faut pas l'y coller sans précaution.
+`run` et `spawn` passent leur texte au shell. Un texte qui vient de l'extérieur, comme un argument du script, peut donc lancer autre chose que prévu : il ne faut pas l'y coller sans précaution.
